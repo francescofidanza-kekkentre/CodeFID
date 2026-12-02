@@ -30,7 +30,7 @@ export interface PwaProject {
   chatHistory?: AgentMessage[];
 }
 
-export type AgentId = 'antigravity' | 'claude' | 'swarm';
+export type AgentId = 'antigravity' | 'claude' | 'openai' | 'swarm';
 export type ModelLevel = 'low' | 'medium' | 'high';
 
 export interface AgentToolCall {
@@ -76,6 +76,8 @@ export interface AgentConfig {
   claudeModel: string;
   geminiApiKey: string;
   antigravityModel: string;
+  openaiApiKey: string;
+  openaiModel: string;
   agentLevel?: ModelLevel;
   bridgeUrl: string;
   bridgeConnected: boolean;

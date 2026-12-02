@@ -446,6 +446,17 @@ export const TabletTopBar: React.FC<TabletTopBarProps> = ({
             <span>Claude</span>
           </button>
           <button
+            onClick={() => onChangeAgent('openai')}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
+              activeAgent === 'openai'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>Codex</span>
+          </button>
+          <button
             onClick={() => onChangeAgent('swarm')}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
               activeAgent === 'swarm'

@@ -38,6 +38,16 @@ export const CLAUDE_MODELS: ModelOption[] = [
   { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (Fast)', supportsThinking: false }
 ];
 
+export const OPENAI_MODELS: ModelOption[] = [
+  { id: 'codex-mini-latest', label: 'ChatGPT Codex Mini (Consigliato Coding)', supportsThinking: true },
+  { id: 'gpt-5-codex', label: 'GPT-5 Codex', supportsThinking: true },
+  { id: 'gpt-5', label: 'GPT-5', supportsThinking: true },
+  { id: 'o4-mini', label: 'OpenAI o4-mini (Reasoning)', supportsThinking: true },
+  { id: 'o3', label: 'OpenAI o3 (Reasoning)', supportsThinking: true },
+  { id: 'gpt-4.1', label: 'GPT-4.1 (Coding)', supportsThinking: false },
+  { id: 'gpt-4o', label: 'GPT-4o', supportsThinking: false }
+];
+
 export function isGeminiThinkingModel(id: string, apiFlag?: boolean): boolean {
   if (typeof apiFlag === 'boolean') return apiFlag;
   return /thinking|gemini-2\.5|gemini-3|gemini-4/i.test(id);
@@ -47,12 +57,17 @@ export function isClaudeThinkingModel(id: string): boolean {
   return /claude-(3-7|sonnet-4|opus-4|haiku-4|sonnet-5|opus-5|4-|5-)/i.test(id);
 }
 
+export function isOpenAIThinkingModel(id: string): boolean {
+  return /(^|[-/])(codex|o1|o3|o4|gpt-5)/i.test(id) || id.toLowerCase().includes('codex');
+}
+
 export function modelSupportsThinking(modelId: string, modelsList?: ModelOption[]): boolean {
   const found = modelsList?.find((m) => m.id === modelId);
   if (found && typeof found.supportsThinking === 'boolean') {
     return found.supportsThinking;
   }
   if (/claude/i.test(modelId)) return isClaudeThinkingModel(modelId);
+  if (/^(gpt-|o1|o3|o4|codex|chatgpt)/i.test(modelId)) return isOpenAIThinkingModel(modelId);
   return isGeminiThinkingModel(modelId);
 }
 
@@ -173,6 +188,52 @@ export async function fetchAvailableClaudeModels(apiKey: string): Promise<ModelO
   }
 }
 
+/**
+ * Fetches available OpenAI ChatGPT / Codex / reasoning models for the given API key.
+ * Falls back to OPENAI_MODELS if the key is empty or the request fails.
+ */
+export async function fetchAvailableOpenAIModels(apiKey: string): Promise<ModelOption[]> {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return OPENAI_MODELS;
+  try {
+    const res = await fetch('https://api.openai.com/v1/models', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${trimmed}`
+      }
+    });
+    if (!res.ok) return OPENAI_MODELS;
+    const data = await res.json();
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+    const excludedRe =
+      /(realtime|audio|tts|whisper|dall-e|embedding|moderation|transcribe|image|sora|search|instruct|babbage|davinci)/i;
+    const allowedRe = /^(gpt-|codex|o1|o3|o4|chatgpt-)/i;
+
+    const models: ModelOption[] = rawList
+      .filter(
+        (m: any) =>
+          typeof m?.id === 'string' &&
+          allowedRe.test(m.id) &&
+          !excludedRe.test(m.id)
+      )
+      .map((m: any) => ({
+        id: m.id,
+        label: m.id,
+        supportsThinking: isOpenAIThinkingModel(m.id)
+      }))
+      .sort((a: ModelOption, b: ModelOption) => {
+        const aCodex = a.id.toLowerCase().includes('codex') ? 0 : 1;
+        const bCodex = b.id.toLowerCase().includes('codex') ? 0 : 1;
+        if (aCodex !== bCodex) return aCodex - bCodex;
+        return b.id.localeCompare(a.id, undefined, { numeric: true });
+      });
+
+    return models.length > 0 ? models : OPENAI_MODELS;
+  } catch {
+    return OPENAI_MODELS;
+  }
+}
+
 function buildSystemPrompt(
   agent: AgentId,
   files: ProjectFile[],
@@ -244,9 +305,11 @@ function buildSystemPrompt(
   const roleHeader =
     agent === 'claude'
       ? 'Sei Claude Code Agent integrato in CodeFID (Tablet PWA Studio). Sei specializzato in UI/UX touch per tablet, JavaScript moderno, CSS avanzato e architetture Progressive Web App.'
+      : agent === 'openai'
+      ? 'Sei ChatGPT (OpenAI Codex) Agent integrato in CodeFID (Tablet PWA Studio). Sei un coding agent autonomo specializzato in sviluppo software, refactoring mirato, debugging, TypeScript/JavaScript, UI touch e PWA.'
       : agent === 'antigravity'
       ? 'Sei Google Antigravity Agent integrato in CodeFID (Tablet PWA Studio). Sei un agente autonomo full-stack specializzato in pianificazione multi-step, Service Worker offline-first, integrazione Firebase e GitHub CI/CD.'
-      : 'Siete un Dual-Agent Swarm composto da Antigravity (Architect & PWA/Cloud Systems) e Claude (UI/UX & Frontend Code).';
+      : 'Siete un Multi-Agent Swarm (Antigravity, Claude e ChatGPT Codex) che collabora sui file del progetto.';
 
   const activeInfo = activeFilePath
     ? `\nFile attualmente attivo nell'editor dell'utente: "${activeFilePath}". Se l'utente fa riferimento a "questo file", "qui" o non specifica un percorso, riferisciti prioritariamente a questo file.`
@@ -1123,6 +1186,173 @@ async function callGeminiAntigravityApi(
   };
 }
 
+async function readOpenAISseText(
+  res: Response,
+  options: AgentRunOptions
+): Promise<StreamedReply> {
+  const { onPartialText, signal } = options;
+  const contentType = res.headers.get('content-type') || '';
+
+  if (!res.body || contentType.includes('application/json')) {
+    const data = await res.json();
+    let full = '';
+    if (typeof data?.output_text === 'string') {
+      full = data.output_text;
+    } else if (Array.isArray(data?.output)) {
+      for (const item of data.output) {
+        if (Array.isArray(item?.content)) {
+          for (const part of item.content) {
+            if (typeof part?.text === 'string') full += part.text;
+          }
+        }
+      }
+    } else if (typeof data?.choices?.[0]?.message?.content === 'string') {
+      full = data.choices[0].message.content;
+    }
+    onPartialText?.(formatStreamingPreview(full));
+    const truncated =
+      data?.incomplete_details?.reason === 'max_output_tokens' ||
+      data?.choices?.[0]?.finish_reason === 'length';
+    return { text: full, truncated };
+  }
+
+  let accumulated = '';
+  let truncated = false;
+  let lastEmit = 0;
+
+  await readSseStream(
+    res,
+    (payload) => {
+      if (payload?.type === 'error' || payload?.error) {
+        throw streamError(
+          payload?.error?.message || payload?.message || 'Errore durante lo streaming OpenAI.'
+        );
+      }
+      if (payload?.type === 'response.failed') {
+        throw streamError(
+          payload?.response?.error?.message || 'Generazione OpenAI fallita.'
+        );
+      }
+      // OpenAI Responses API delta
+      if (payload?.type === 'response.output_text.delta' && typeof payload.delta === 'string') {
+        accumulated += payload.delta;
+      }
+      // OpenAI Chat Completions API delta
+      const chatDelta = payload?.choices?.[0]?.delta?.content;
+      if (typeof chatDelta === 'string') {
+        accumulated += chatDelta;
+      }
+      if (
+        payload?.type === 'response.incomplete' ||
+        payload?.choices?.[0]?.finish_reason === 'length'
+      ) {
+        truncated = true;
+      }
+      const now = Date.now();
+      if (onPartialText && now - lastEmit > 60) {
+        lastEmit = now;
+        onPartialText(formatStreamingPreview(accumulated));
+      }
+    },
+    signal
+  );
+
+  onPartialText?.(formatStreamingPreview(accumulated));
+  if (!accumulated.trim()) {
+    throw new Error('OpenAI (Codex) ha restituito una risposta vuota. Riprova o cambia modello.');
+  }
+  return { text: accumulated, truncated };
+}
+
+async function callOpenAIApi(
+  prompt: string,
+  config: AgentConfig,
+  files: ProjectFile[],
+  history?: AgentMessage[],
+  options: AgentRunOptions = {}
+): Promise<AgentExecutionResult> {
+  const model = config.openaiModel || 'codex-mini-latest';
+  const supportsThinking = isOpenAIThinkingModel(model);
+  const effort = config.agentLevel || 'medium';
+  const levelName = getLevelDisplayName(config.agentLevel);
+  const turns = buildConversationTurns(history, prompt);
+  const systemPrompt = buildSystemPrompt('openai', files, options.activeFilePath);
+  const apiKey = (config.openaiApiKey || '').trim();
+
+  const buildResponsesInit = (withReasoning: boolean): RequestInit => {
+    const bodyObj: Record<string, any> = {
+      model,
+      instructions: systemPrompt,
+      input: turns.map((t) => ({ role: t.role, content: t.content })),
+      stream: true
+    };
+    if (withReasoning) {
+      bodyObj.reasoning = { effort };
+    }
+    return {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(bodyObj)
+    };
+  };
+
+  let res = await fetchWithRetry(
+    'https://api.openai.com/v1/responses',
+    buildResponsesInit(supportsThinking),
+    options.signal
+  );
+
+  // Fallback if the model rejects `reasoning` parameter
+  if (!res.ok && res.status === 400 && supportsThinking) {
+    const errBody = await res.clone().text().catch(() => '');
+    if (/reasoning|effort|unsupported parameter/i.test(errBody)) {
+      res = await fetchWithRetry(
+        'https://api.openai.com/v1/responses',
+        buildResponsesInit(false),
+        options.signal
+      );
+    }
+  }
+
+  // Rate-limit: wait once using retry-after if provided
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get('retry-after')) || 3;
+    await sleep(Math.min(retryAfter, 10) * 1000, options.signal);
+    res = await fetchWithRetry(
+      'https://api.openai.com/v1/responses',
+      buildResponsesInit(supportsThinking),
+      options.signal
+    );
+  }
+
+  if (!res.ok) {
+    const msg = extractApiErrorMessage(await res.text());
+    if (res.status === 401) {
+      throw new Error('API Key OpenAI non valida o scaduta (401). Controllala nelle impostazioni.');
+    }
+    if (res.status === 404) {
+      throw new Error(`Modello OpenAI "${model}" non disponibile (404). Selezionane un altro dalla chat.`);
+    }
+    if (res.status === 429) {
+      throw new Error('Limite di richieste/quota OpenAI raggiunto (429). Verifica il credito API o riprova tra poco.');
+    }
+    throw new Error(`Errore API OpenAI (${res.status}): ${msg.slice(0, 200)}`);
+  }
+
+  const reply = await readOpenAISseText(res, options);
+  const { cleanedText, updatedFiles, toolCalls } = finalizeReply(reply, files);
+
+  return {
+    replyText: cleanedText,
+    agentLabel: supportsThinking ? `ChatGPT Codex (${model} ${levelName})` : `ChatGPT (${model})`,
+    toolCalls,
+    updatedFiles
+  };
+}
+
 export async function runAgentTask(params: {
   prompt: string;
   agentConfig: AgentConfig;
@@ -1148,10 +1378,11 @@ export async function runAgentTask(params: {
   const runOptions: AgentRunOptions = { onPartialText, signal, activeFilePath };
   const activeAgent = agentConfig.activeAgent;
 
-  const hasClaude = Boolean(agentConfig.claudeApiKey.trim());
-  const hasGemini = Boolean(agentConfig.geminiApiKey.trim());
+  const hasClaude = Boolean((agentConfig.claudeApiKey || '').trim());
+  const hasGemini = Boolean((agentConfig.geminiApiKey || '').trim());
+  const hasOpenAI = Boolean((agentConfig.openaiApiKey || '').trim());
 
-  // 1. Real Dual-Agent Swarm: Antigravity (Gemini) -> Claude (Anthropic)
+  // 1. Real Multi-Agent Swarm
   if (activeAgent === 'swarm') {
     if (hasGemini && hasClaude) {
       const agyPrompt = `[Ruolo: Antigravity Architect nello Swarm]\nProgetta la struttura, i file PWA/logica e prepara la base per questa richiesta:\n${prompt}`;
@@ -1190,8 +1421,50 @@ export async function runAgentTask(params: {
       };
     }
 
+    if (hasGemini && hasOpenAI) {
+      const agyPrompt = `[Ruolo: Antigravity Architect nello Swarm]\nProgetta la struttura e prepara la base per questa richiesta:\n${prompt}`;
+      const step1 = await callGeminiAntigravityApi(
+        agyPrompt,
+        agentConfig,
+        files,
+        'antigravity',
+        history,
+        {
+          signal,
+          activeFilePath,
+          onPartialText: onPartialText
+            ? (t) => onPartialText(`### 1. Antigravity\n${t}`)
+            : undefined
+        }
+      );
+
+      const codexPrompt = `[Ruolo: ChatGPT Codex Builder nello Swarm]\nAntigravity ha appena lavorato su questa richiesta:\n"${prompt}"\n\nRifinisci codice, logica e UI sui file risultanti.`;
+      const levelName = getLevelDisplayName(agentConfig.agentLevel);
+      const step1Header = `### 1. Antigravity (${agentConfig.antigravityModel || 'Gemini'} ${levelName})\n${step1.replyText}\n\n---\n\n`;
+      const step2 = await callOpenAIApi(codexPrompt, agentConfig, step1.updatedFiles, history, {
+        signal,
+        activeFilePath,
+        onPartialText: onPartialText
+          ? (t) => onPartialText(`${step1Header}### 2. ChatGPT Codex\n${t}`)
+          : undefined
+      });
+
+      return {
+        replyText:
+          step1Header + `### 2. ChatGPT Codex (${agentConfig.openaiModel || 'codex-mini-latest'} ${levelName})\n${step2.replyText}`,
+        agentLabel: `Swarm (Antigravity + Codex ${levelName})`,
+        toolCalls: [...step1.toolCalls, ...step2.toolCalls],
+        updatedFiles: step2.updatedFiles
+      };
+    }
+
     if (hasGemini) {
       return callGeminiAntigravityApi(prompt, agentConfig, files, 'swarm', history, runOptions);
+    }
+
+    if (hasOpenAI) {
+      const res = await callOpenAIApi(prompt, agentConfig, files, history, runOptions);
+      return { ...res, agentLabel: `Swarm (${res.agentLabel})` };
     }
 
     if (hasClaude) {
@@ -1201,6 +1474,9 @@ export async function runAgentTask(params: {
   }
 
   // 2. Single Cloud Agent if user has configured its API key
+  if (activeAgent === 'openai' && hasOpenAI) {
+    return callOpenAIApi(prompt, agentConfig, files, history, runOptions);
+  }
   if (activeAgent === 'claude' && hasClaude) {
     return callClaudeApi(prompt, agentConfig, files, history, runOptions);
   }

@@ -77,7 +77,7 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
   const [step, setStep] = useState<GuidedStep>(initialStep);
   const [agentMode, setAgentMode] = useState<AgentConnectionMode>(() => {
     if (agentConfig.bridgeConnected) return 'bridge';
-    if (agentConfig.claudeApiKey || agentConfig.geminiApiKey) return 'byok';
+    if (agentConfig.claudeApiKey || agentConfig.geminiApiKey || agentConfig.openaiApiKey) return 'byok';
     return 'byok';
   });
   const [bridgeTesting, setBridgeTesting] = useState(false);
@@ -198,7 +198,9 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
   };
 
   const hasCloudKey = Boolean(
-    agentConfig.claudeApiKey.trim() || agentConfig.geminiApiKey.trim()
+    agentConfig.claudeApiKey.trim() ||
+      agentConfig.geminiApiKey.trim() ||
+      (agentConfig.openaiApiKey || '').trim()
   );
   const aiStatusText = agentConfig.bridgeConnected
     ? `CLI Bridge attivo (${agentConfig.bridgeUrl})`
@@ -277,7 +279,7 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button
                   onClick={() => handleSelectAgent('antigravity')}
                   className={`p-3 rounded-xl border text-left transition ${
@@ -313,6 +315,23 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                 </button>
 
                 <button
+                  onClick={() => handleSelectAgent('openai')}
+                  className={`p-3 rounded-xl border text-left transition ${
+                    agentConfig.activeAgent === 'openai'
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-100'
+                      : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <Cpu className="w-4 h-4 text-emerald-400" />
+                    <span>ChatGPT Codex</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    OpenAI Codex, GPT-5 e modelli o3/o4.
+                  </p>
+                </button>
+
+                <button
                   onClick={() => handleSelectAgent('swarm')}
                   className={`p-3 rounded-xl border text-left transition ${
                     agentConfig.activeAgent === 'swarm'
@@ -325,7 +344,7 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                     <span>Swarm</span>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Antigravity + Claude insieme sui file.
+                    Multi-agente insieme sui file.
                   </p>
                 </button>
               </div>
@@ -432,6 +451,35 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                           })
                         }
                         placeholder="sk-ant-api03-..."
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] text-slate-400">
+                          OpenAI ChatGPT / Codex API Key
+                        </label>
+                        <a
+                          href="https://platform.openai.com/api-keys"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"
+                        >
+                          <span>Ottieni chiave</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                      <input
+                        type="password"
+                        value={agentConfig.openaiApiKey || ''}
+                        onChange={(e) =>
+                          onUpdateAgentConfig({
+                            ...agentConfig,
+                            openaiApiKey: e.target.value
+                          })
+                        }
+                        placeholder="sk-proj-..."
                         className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
                       />
                     </div>

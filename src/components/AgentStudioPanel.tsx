@@ -32,8 +32,10 @@ import {
   DEFAULT_ANTIGRAVITY_MODELS,
   fetchAvailableClaudeModels,
   fetchAvailableGeminiModels,
+  fetchAvailableOpenAIModels,
   ModelOption,
-  modelSupportsThinking
+  modelSupportsThinking,
+  OPENAI_MODELS
 } from '../services/agentEngine';
 import { computeUnifiedDiffPreview } from '../utils/fileHelpers';
 
@@ -102,8 +104,10 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
   const [input, setInput] = useState('');
   const [geminiModels, setGeminiModels] = useState<ModelOption[]>(DEFAULT_ANTIGRAVITY_MODELS);
   const [claudeModels, setClaudeModels] = useState<ModelOption[]>(CLAUDE_MODELS);
+  const [openaiModels, setOpenaiModels] = useState<ModelOption[]>(OPENAI_MODELS);
   const [loadingModels, setLoadingModels] = useState(false);
   const [loadingClaudeModels, setLoadingClaudeModels] = useState(false);
+  const [loadingOpenAIModels, setLoadingOpenAIModels] = useState(false);
   const [expandedDiffPath, setExpandedDiffPath] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -173,6 +177,31 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     loadClaudeModels();
   }, [agentConfig.claudeApiKey]);
 
+  const loadOpenAIModels = async () => {
+    setLoadingOpenAIModels(true);
+    try {
+      const models = await fetchAvailableOpenAIModels(agentConfig.openaiApiKey || '');
+      setOpenaiModels(models);
+      if (models.length > 0 && !models.some((m) => m.id === agentConfig.openaiModel)) {
+        const preferred =
+          models.find((m) => m.id.includes('codex')) ||
+          models.find((m) => m.id.startsWith('gpt-5')) ||
+          models.find((m) => m.id.startsWith('o4')) ||
+          models[0];
+        onUpdateAgentConfig({
+          ...agentConfig,
+          openaiModel: preferred.id
+        });
+      }
+    } finally {
+      setLoadingOpenAIModels(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOpenAIModels();
+  }, [agentConfig.openaiApiKey]);
+
   const effectiveGeminiModels = geminiModels.some((m) => m.id === agentConfig.antigravityModel)
     ? geminiModels
     : [{ id: agentConfig.antigravityModel, label: agentConfig.antigravityModel }, ...geminiModels];
@@ -181,14 +210,27 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     ? claudeModels
     : [{ id: agentConfig.claudeModel, label: agentConfig.claudeModel }, ...claudeModels];
 
+  const effectiveOpenAIModels = openaiModels.some((m) => m.id === agentConfig.openaiModel)
+    ? openaiModels
+    : [
+        { id: agentConfig.openaiModel || 'codex-mini-latest', label: agentConfig.openaiModel || 'codex-mini-latest' },
+        ...openaiModels
+      ];
+
   const geminiSupportsThinking = modelSupportsThinking(agentConfig.antigravityModel, effectiveGeminiModels);
   const claudeSupportsThinking = modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels);
+  const openaiSupportsThinking = modelSupportsThinking(
+    agentConfig.openaiModel || 'codex-mini-latest',
+    effectiveOpenAIModels
+  );
   const activeSupportsThinking =
     agentConfig.activeAgent === 'antigravity'
       ? geminiSupportsThinking
       : agentConfig.activeAgent === 'claude'
       ? claudeSupportsThinking
-      : geminiSupportsThinking || claudeSupportsThinking;
+      : agentConfig.activeAgent === 'openai'
+      ? openaiSupportsThinking
+      : geminiSupportsThinking || claudeSupportsThinking || openaiSupportsThinking;
 
   const activeLevelCapitalized =
     (agentConfig.agentLevel || 'medium').charAt(0).toUpperCase() +
@@ -201,7 +243,11 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
       : agentConfig.activeAgent === 'claude'
       ? effectiveClaudeModels.find((m) => m.id === agentConfig.claudeModel)?.label ||
         agentConfig.claudeModel
-      : 'Swarm (AGY + Claude)';
+      : agentConfig.activeAgent === 'openai'
+      ? effectiveOpenAIModels.find((m) => m.id === agentConfig.openaiModel)?.label ||
+        agentConfig.openaiModel ||
+        'codex-mini-latest'
+      : 'Swarm (Multi-Agent)';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,15 +287,15 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
               onClick={onOpenSettings}
               className="text-[11px] text-[#3794ff] hover:underline"
             >
-              {agentConfig.claudeApiKey || agentConfig.geminiApiKey
+              {agentConfig.claudeApiKey || agentConfig.geminiApiKey || agentConfig.openaiApiKey
                 ? 'API Cloud Attiva'
                 : 'Motore Integrato + BYOK'}
             </button>
           </div>
         </div>
 
-        {/* 3 Agent Mode Cards */}
-        <div className="grid grid-cols-3 gap-1.5">
+        {/* 4 Agent Mode Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <button
             onClick={() => onChangeAgent('antigravity')}
             className={`p-2 rounded-xl border text-left transition ${
@@ -259,11 +305,11 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
             }`}
           >
             <div className="flex items-center gap-1.5 font-semibold text-xs">
-              <Cpu className="w-3.5 h-3.5 text-sky-400" />
-              <span>Antigravity</span>
+              <Cpu className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">Antigravity</span>
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-              PWA, SW & Cloud
+              Gemini & PWA
             </p>
           </button>
 
@@ -276,11 +322,28 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
             }`}
           >
             <div className="flex items-center gap-1.5 font-semibold text-xs">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Claude</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">Claude</span>
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-              Tablet UI & Codice
+              UI & Codice
+            </p>
+          </button>
+
+          <button
+            onClick={() => onChangeAgent('openai')}
+            className={`p-2 rounded-xl border text-left transition ${
+              agentConfig.activeAgent === 'openai'
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200'
+                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-xs">
+              <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">Codex</span>
+            </div>
+            <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+              ChatGPT OpenAI
             </p>
           </button>
 
@@ -293,11 +356,11 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
             }`}
           >
             <div className="flex items-center gap-1.5 font-semibold text-xs">
-              <Users className="w-3.5 h-3.5 text-purple-400" />
-              <span>Swarm</span>
+              <Users className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+              <span className="truncate">Swarm</span>
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-              AGY + Claude
+              Multi-Agent
             </p>
           </button>
         </div>
@@ -369,6 +432,40 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
                   className="p-1 rounded bg-[#252526] hover:bg-[#2a2d2e] border border-[#3c3c3c] text-[#969696] hover:text-white transition shrink-0"
                 >
                   <RefreshCw className={`w-3 h-3 ${loadingClaudeModels ? 'animate-spin text-[#3794ff]' : ''}`} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {(agentConfig.activeAgent === 'openai' ||
+            (agentConfig.activeAgent === 'swarm' && Boolean((agentConfig.openaiApiKey || '').trim()))) && (
+            <div className="flex items-center gap-1 flex-1 min-w-[140px]">
+              <select
+                aria-label="Modello ChatGPT / Codex OpenAI"
+                value={agentConfig.openaiModel || 'codex-mini-latest'}
+                onChange={(e) =>
+                  onUpdateAgentConfig({
+                    ...agentConfig,
+                    openaiModel: e.target.value
+                  })
+                }
+                className="w-full bg-[#252526] text-[#cccccc] text-[11px] font-medium rounded px-2 py-1 border border-[#3c3c3c] focus:outline-none focus:border-[#007acc] truncate"
+              >
+                {effectiveOpenAIModels.map((m) => (
+                  <option key={m.id} value={m.id} className="bg-[#252526] text-[#cccccc]">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              {(agentConfig.openaiApiKey || '').trim() && (
+                <button
+                  type="button"
+                  onClick={loadOpenAIModels}
+                  disabled={loadingOpenAIModels}
+                  title="Aggiorna modelli disponibili dalla API Key OpenAI"
+                  className="p-1 rounded bg-[#252526] hover:bg-[#2a2d2e] border border-[#3c3c3c] text-[#969696] hover:text-white transition shrink-0"
+                >
+                  <RefreshCw className={`w-3 h-3 ${loadingOpenAIModels ? 'animate-spin text-emerald-400' : ''}`} />
                 </button>
               )}
             </div>

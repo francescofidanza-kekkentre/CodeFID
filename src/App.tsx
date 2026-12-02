@@ -126,17 +126,21 @@ export function App() {
       claudeModel: 'claude-sonnet-5-5',
       geminiApiKey: '',
       antigravityModel: 'gemini-4-hydrogen',
+      openaiApiKey: '',
+      openaiModel: 'codex-mini-latest',
       agentLevel: 'medium',
       bridgeUrl: 'http://localhost:8787',
       bridgeConnected: false,
       autoApplyChanges: true
     });
-    if (
-      !loaded.antigravityModel ||
-      loaded.antigravityModel.startsWith('gemini-2.5') ||
-      loaded.antigravityModel === 'gemini-3.8-pro'
-    ) {
+    if (!loaded.antigravityModel || loaded.antigravityModel === 'gemini-3.8-pro') {
       loaded.antigravityModel = 'gemini-4-hydrogen';
+    }
+    if (typeof loaded.openaiApiKey !== 'string') {
+      loaded.openaiApiKey = '';
+    }
+    if (!loaded.openaiModel) {
+      loaded.openaiModel = 'codex-mini-latest';
     }
     if (!loaded.agentLevel) {
       loaded.agentLevel = 'medium';

@@ -43,8 +43,10 @@ import {
   DEFAULT_ANTIGRAVITY_MODELS,
   fetchAvailableClaudeModels,
   fetchAvailableGeminiModels,
+  fetchAvailableOpenAIModels,
   ModelOption,
-  modelSupportsThinking
+  modelSupportsThinking,
+  OPENAI_MODELS
 } from '../services/agentEngine';
 
 interface IntegrationsDrawerProps {
@@ -99,6 +101,7 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
 
   const [geminiModels, setGeminiModels] = useState<ModelOption[]>(DEFAULT_ANTIGRAVITY_MODELS);
   const [claudeModels, setClaudeModels] = useState<ModelOption[]>(CLAUDE_MODELS);
+  const [openaiModels, setOpenaiModels] = useState<ModelOption[]>(OPENAI_MODELS);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,6 +113,11 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
     fetchAvailableClaudeModels(agentConfig.claudeApiKey).then(setClaudeModels);
   }, [isOpen, agentConfig.claudeApiKey]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchAvailableOpenAIModels(agentConfig.openaiApiKey || '').then(setOpenaiModels);
+  }, [isOpen, agentConfig.openaiApiKey]);
+
   if (!isOpen) return null;
 
   const effectiveGeminiModels = geminiModels.some((m) => m.id === agentConfig.antigravityModel)
@@ -120,13 +128,23 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
     ? claudeModels
     : [{ id: agentConfig.claudeModel, label: agentConfig.claudeModel }, ...claudeModels];
 
+  const effectiveOpenAIModels = openaiModels.some((m) => m.id === agentConfig.openaiModel)
+    ? openaiModels
+    : [
+        { id: agentConfig.openaiModel || 'codex-mini-latest', label: agentConfig.openaiModel || 'codex-mini-latest' },
+        ...openaiModels
+      ];
+
   const activeSupportsThinking =
     agentConfig.activeAgent === 'antigravity'
       ? modelSupportsThinking(agentConfig.antigravityModel, effectiveGeminiModels)
       : agentConfig.activeAgent === 'claude'
       ? modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels)
+      : agentConfig.activeAgent === 'openai'
+      ? modelSupportsThinking(agentConfig.openaiModel || 'codex-mini-latest', effectiveOpenAIModels)
       : modelSupportsThinking(agentConfig.antigravityModel, effectiveGeminiModels) ||
-        modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels);
+        modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels) ||
+        modelSupportsThinking(agentConfig.openaiModel || 'codex-mini-latest', effectiveOpenAIModels);
 
   // GitHub handlers
   const handleConnectGitHub = async () => {
@@ -770,6 +788,56 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                       className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                     >
                       {effectiveGeminiModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* OpenAI ChatGPT / Codex Config */}
+              <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
+                  <span className="font-bold text-sm text-white">
+                    OpenAI ChatGPT / Codex Agent
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      OpenAI API Key (Opzionale)
+                    </label>
+                    <input
+                      type="password"
+                      value={agentConfig.openaiApiKey || ''}
+                      onChange={(e) =>
+                        onUpdateAgentConfig({
+                          ...agentConfig,
+                          openaiApiKey: e.target.value
+                        })
+                      }
+                      placeholder="sk-proj-... (lascia vuoto per motore integrato)"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Modello ChatGPT / Codex
+                    </label>
+                    <select
+                      value={agentConfig.openaiModel || 'codex-mini-latest'}
+                      onChange={(e) =>
+                        onUpdateAgentConfig({
+                          ...agentConfig,
+                          openaiModel: e.target.value
+                        })
+                      }
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      {effectiveOpenAIModels.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}
                         </option>
