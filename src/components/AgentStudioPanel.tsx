@@ -23,7 +23,6 @@ import {
   AgentConfig,
   AgentId,
   AgentMessage,
-  ModelLevel,
   PendingAgentChanges,
   ProjectFile
 } from '../types/ide';
@@ -128,10 +127,10 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages.length, lastMessageContent, isRunning]);
 
-  const loadGeminiModels = async () => {
+  const loadGeminiModels = async (options?: { force?: boolean }) => {
     setLoadingModels(true);
     try {
-      const models = await fetchAvailableGeminiModels(agentConfig.geminiApiKey);
+      const models = await fetchAvailableGeminiModels(agentConfig.geminiApiKey, options);
       setGeminiModels(models);
       if (models.length > 0 && !models.some((m) => m.id === agentConfig.antigravityModel)) {
         const preferred =
@@ -153,10 +152,10 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     loadGeminiModels();
   }, [agentConfig.geminiApiKey]);
 
-  const loadClaudeModels = async () => {
+  const loadClaudeModels = async (options?: { force?: boolean }) => {
     setLoadingClaudeModels(true);
     try {
-      const models = await fetchAvailableClaudeModels(agentConfig.claudeApiKey);
+      const models = await fetchAvailableClaudeModels(agentConfig.claudeApiKey, options);
       setClaudeModels(models);
       if (models.length > 0 && !models.some((m) => m.id === agentConfig.claudeModel)) {
         const preferred =
@@ -177,10 +176,10 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     loadClaudeModels();
   }, [agentConfig.claudeApiKey]);
 
-  const loadOpenAIModels = async () => {
+  const loadOpenAIModels = async (options?: { force?: boolean }) => {
     setLoadingOpenAIModels(true);
     try {
-      const models = await fetchAvailableOpenAIModels(agentConfig.openaiApiKey || '');
+      const models = await fetchAvailableOpenAIModels(agentConfig.openaiApiKey || '', options);
       setOpenaiModels(models);
       if (models.length > 0 && !models.some((m) => m.id === agentConfig.openaiModel)) {
         const preferred =
@@ -393,7 +392,7 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
               {agentConfig.geminiApiKey.trim() && (
                 <button
                   type="button"
-                  onClick={loadGeminiModels}
+                  onClick={() => loadGeminiModels({ force: true })}
                   disabled={loadingModels}
                   title="Aggiorna modelli disponibili dalla API Key"
                   className="p-1 rounded bg-[#252526] hover:bg-[#2a2d2e] border border-[#3c3c3c] text-[#969696] hover:text-white transition shrink-0"
@@ -426,7 +425,7 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
               {agentConfig.claudeApiKey.trim() && (
                 <button
                   type="button"
-                  onClick={loadClaudeModels}
+                  onClick={() => loadClaudeModels({ force: true })}
                   disabled={loadingClaudeModels}
                   title="Aggiorna modelli disponibili dalla API Key Claude"
                   className="p-1 rounded bg-[#252526] hover:bg-[#2a2d2e] border border-[#3c3c3c] text-[#969696] hover:text-white transition shrink-0"
@@ -460,7 +459,7 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
               {(agentConfig.openaiApiKey || '').trim() && (
                 <button
                   type="button"
-                  onClick={loadOpenAIModels}
+                  onClick={() => loadOpenAIModels({ force: true })}
                   disabled={loadingOpenAIModels}
                   title="Aggiorna modelli disponibili dalla API Key OpenAI"
                   className="p-1 rounded bg-[#252526] hover:bg-[#2a2d2e] border border-[#3c3c3c] text-[#969696] hover:text-white transition shrink-0"

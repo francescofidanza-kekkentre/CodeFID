@@ -101,25 +101,62 @@ export function getClaudeThinkingBudget(level?: ModelLevel): number {
   }
 }
 
+interface ModelCatalogOptions {
+  force?: boolean;
+}
+
+const geminiModelCatalog = new Map<string, Promise<ModelOption[]>>();
+const claudeModelCatalog = new Map<string, Promise<ModelOption[]>>();
+const openaiModelCatalog = new Map<string, Promise<ModelOption[]>>();
+
+function fetchModelCatalog(
+  cache: Map<string, Promise<ModelOption[]>>,
+  apiKey: string,
+  fallback: ModelOption[],
+  options: ModelCatalogOptions | undefined,
+  load: (key: string) => Promise<{ models: ModelOption[]; cacheable?: boolean } | undefined>
+): Promise<ModelOption[]> {
+  const key = (apiKey || '').trim();
+  if (!key) return Promise.resolve(fallback);
+
+  const cached = cache.get(key);
+  if (!options?.force && cached) return cached;
+
+  const request = load(key)
+    .catch(() => undefined)
+    .then((result) => {
+      if ((!result || result.cacheable === false) && cache.get(key) === request) {
+        cache.delete(key);
+      }
+      return result?.models ?? fallback;
+    });
+  cache.set(key, request);
+  return request;
+}
+
 /**
  * Fetches all available Gemini models supporting generateContent for the given API key.
  * Falls back to DEFAULT_ANTIGRAVITY_MODELS if the key is empty or the request fails.
  */
-export async function fetchAvailableGeminiModels(apiKey: string): Promise<ModelOption[]> {
-  const trimmed = apiKey.trim();
-  if (!trimmed) return DEFAULT_ANTIGRAVITY_MODELS;
-  try {
+export function fetchAvailableGeminiModels(apiKey: string, options?: ModelCatalogOptions): Promise<ModelOption[]> {
+  return fetchModelCatalog(geminiModelCatalog, apiKey, DEFAULT_ANTIGRAVITY_MODELS, options, async (trimmed) => {
     const allModels: any[] = [];
     let pageToken = '';
+    let cacheable = true;
     for (let page = 0; page < 10; page++) {
       const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(trimmed)}${tokenParam}`
       );
-      if (!res.ok) break;
+      if (!res.ok) {
+        cacheable = false;
+        break;
+      }
       const data = await res.json();
       if (Array.isArray(data?.models)) {
         allModels.push(...data.models);
+      } else {
+        cacheable = false;
       }
       if (!data?.nextPageToken) break;
       pageToken = data.nextPageToken;
@@ -148,20 +185,16 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<ModelO
       })
       .sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
 
-    return models.length > 0 ? models : DEFAULT_ANTIGRAVITY_MODELS;
-  } catch {
-    return DEFAULT_ANTIGRAVITY_MODELS;
-  }
+    return { models: models.length > 0 ? models : DEFAULT_ANTIGRAVITY_MODELS, cacheable };
+  });
 }
 
 /**
  * Fetches all available Claude models for the given Anthropic API key.
  * Falls back to CLAUDE_MODELS if the key is empty or the request fails.
  */
-export async function fetchAvailableClaudeModels(apiKey: string): Promise<ModelOption[]> {
-  const trimmed = apiKey.trim();
-  if (!trimmed) return CLAUDE_MODELS;
-  try {
+export function fetchAvailableClaudeModels(apiKey: string, options?: ModelCatalogOptions): Promise<ModelOption[]> {
+  return fetchModelCatalog(claudeModelCatalog, apiKey, CLAUDE_MODELS, options, async (trimmed) => {
     const res = await fetch('https://api.anthropic.com/v1/models?limit=100', {
       method: 'GET',
       headers: {
@@ -170,9 +203,10 @@ export async function fetchAvailableClaudeModels(apiKey: string): Promise<ModelO
         'anthropic-dangerous-direct-browser-access': 'true'
       }
     });
-    if (!res.ok) return CLAUDE_MODELS;
+    if (!res.ok) return;
     const data = await res.json();
-    const rawList = Array.isArray(data?.data) ? data.data : [];
+    if (!Array.isArray(data?.data)) return;
+    const rawList = data.data;
     const models: ModelOption[] = rawList
       .filter((m: any) => typeof m?.id === 'string' && m.id.includes('claude'))
       .map((m: any) => ({
@@ -182,29 +216,26 @@ export async function fetchAvailableClaudeModels(apiKey: string): Promise<ModelO
       }))
       .sort((a: ModelOption, b: ModelOption) => b.id.localeCompare(a.id, undefined, { numeric: true }));
 
-    return models.length > 0 ? models : CLAUDE_MODELS;
-  } catch {
-    return CLAUDE_MODELS;
-  }
+    return { models: models.length > 0 ? models : CLAUDE_MODELS };
+  });
 }
 
 /**
  * Fetches available OpenAI ChatGPT / Codex / reasoning models for the given API key.
  * Falls back to OPENAI_MODELS if the key is empty or the request fails.
  */
-export async function fetchAvailableOpenAIModels(apiKey: string): Promise<ModelOption[]> {
-  const trimmed = apiKey.trim();
-  if (!trimmed) return OPENAI_MODELS;
-  try {
+export function fetchAvailableOpenAIModels(apiKey: string, options?: ModelCatalogOptions): Promise<ModelOption[]> {
+  return fetchModelCatalog(openaiModelCatalog, apiKey, OPENAI_MODELS, options, async (trimmed) => {
     const res = await fetch('https://api.openai.com/v1/models', {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${trimmed}`
       }
     });
-    if (!res.ok) return OPENAI_MODELS;
+    if (!res.ok) return;
     const data = await res.json();
-    const rawList = Array.isArray(data?.data) ? data.data : [];
+    if (!Array.isArray(data?.data)) return;
+    const rawList = data.data;
     const excludedRe =
       /(realtime|audio|tts|whisper|dall-e|embedding|moderation|transcribe|image|sora|search|instruct|babbage|davinci)/i;
     const allowedRe = /^(gpt-|codex|o1|o3|o4|chatgpt-)/i;
@@ -228,10 +259,8 @@ export async function fetchAvailableOpenAIModels(apiKey: string): Promise<ModelO
         return b.id.localeCompare(a.id, undefined, { numeric: true });
       });
 
-    return models.length > 0 ? models : OPENAI_MODELS;
-  } catch {
-    return OPENAI_MODELS;
-  }
+    return { models: models.length > 0 ? models : OPENAI_MODELS };
+  });
 }
 
 function buildSystemPrompt(
@@ -647,15 +676,15 @@ const MAX_TRANSIENT_RETRIES = 2;
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(new AgentCancelledError());
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(t);
-        reject(new AgentCancelledError());
-      },
-      { once: true }
-    );
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(new AgentCancelledError());
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 
 /**

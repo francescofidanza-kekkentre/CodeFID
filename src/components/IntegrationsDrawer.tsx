@@ -4,11 +4,9 @@ import {
   CloudUpload,
   Cpu,
   DownloadCloud,
-  ExternalLink,
   Flame,
   FolderGit2,
   GitBranch,
-  KeyRound,
   Loader2,
   Plus,
   RefreshCw,
@@ -21,7 +19,6 @@ import {
   AgentConfig,
   FirebaseConfig,
   GitHubConfig,
-  ModelLevel,
   ProjectFile,
   PwaProject
 } from '../types/ide';
