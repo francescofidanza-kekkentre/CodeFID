@@ -58,7 +58,12 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
   const [copied, setCopied] = useState(false);
 
   const activeFile = files.find((f) => f.path === activeFilePath) || files[0];
-  const lines = (activeFile?.content || '').split('\n');
+  const lines = useMemo(() => (activeFile?.content || '').split('\n'), [activeFile?.content]);
+  const lineCount = lines.length;
+  const lineNumbers = useMemo(
+    () => Array.from({ length: lineCount }, (_, idx) => <div key={idx}>{idx + 1}</div>),
+    [lineCount]
+  );
 
   const highlightedCode = useMemo(
     () =>
@@ -79,7 +84,7 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
         preRef.current.scrollLeft = textareaRef.current.scrollLeft;
       }
     }
-  }, [activeFile?.path, lines.length]);
+  }, [activeFile?.path, lineCount]);
 
   const handleInsertSymbol = (snippet: string) => {
     const el = textareaRef.current;
@@ -260,9 +265,7 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
             aria-hidden="true"
             className="w-11 py-3 pb-8 bg-[#1e1e1e] text-[#858585] text-right pr-2.5 select-none border-r border-[#2b2b2b] overflow-hidden shrink-0"
           >
-            {lines.map((_, idx) => (
-              <div key={idx}>{idx + 1}</div>
-            ))}
+            {lineNumbers}
           </div>
 
           {/* Syntax Highlighted Code + Editable Transparent Textarea Overlay */}
