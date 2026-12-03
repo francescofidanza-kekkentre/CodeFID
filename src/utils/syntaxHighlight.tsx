@@ -1,6 +1,9 @@
 import React from 'react';
 import { FileLanguage } from '../types/ide';
 
+const MAX_CACHED_LINES = 2000;
+const highlightedLineCache = new Map<string, React.ReactNode>();
+
 /**
  * Lightweight VS Code Dark+ syntax highlighter returning React spans
  * that align 1:1 with a monospace <textarea> overlay.
@@ -23,6 +26,24 @@ export function renderHighlightedCode(
 function highlightLine(line: string, language: FileLanguage): React.ReactNode {
   if (!line) return '';
 
+  const cacheKey = `${language}:${line}`;
+  const cached = highlightedLineCache.get(cacheKey);
+  if (cached !== undefined) {
+    highlightedLineCache.delete(cacheKey);
+    highlightedLineCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const highlighted = tokenizeLine(line, language);
+  highlightedLineCache.set(cacheKey, highlighted);
+  if (highlightedLineCache.size > MAX_CACHED_LINES) {
+    const oldest = highlightedLineCache.keys().next();
+    if (!oldest.done) highlightedLineCache.delete(oldest.value);
+  }
+  return highlighted;
+}
+
+function tokenizeLine(line: string, language: FileLanguage): React.ReactNode {
   switch (language) {
     case 'html':
       return highlightHtmlLine(line);
@@ -40,15 +61,17 @@ function highlightLine(line: string, language: FileLanguage): React.ReactNode {
   }
 }
 
+const HTML_TOKEN_REGEX =
+  /(<!--[\s\S]*?-->|<\/?[a-zA-Z!][a-zA-Z0-9-]*|\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?=\s*=)|\s*=\s*|"[^"]*"|'[^']*'|\/?>)/g;
+
 function highlightHtmlLine(line: string): React.ReactNode {
+  HTML_TOKEN_REGEX.lastIndex = 0;
   const tokens: React.ReactNode[] = [];
-  const regex =
-    /(<!--[\s\S]*?-->|<\/?[a-zA-Z!][a-zA-Z0-9-]*|\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?=\s*=)|\s*=\s*|"[^"]*"|'[^']*'|\/?>)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
 
-  while ((match = regex.exec(line)) !== null) {
+  while ((match = HTML_TOKEN_REGEX.exec(line)) !== null) {
     if (match.index > lastIndex) {
       tokens.push(line.slice(lastIndex, match.index));
     }
@@ -97,7 +120,7 @@ function highlightHtmlLine(line: string): React.ReactNode {
         </span>
       );
     }
-    lastIndex = regex.lastIndex;
+    lastIndex = HTML_TOKEN_REGEX.lastIndex;
   }
 
   if (lastIndex < line.length) {
@@ -106,21 +129,23 @@ function highlightHtmlLine(line: string): React.ReactNode {
   return tokens;
 }
 
+const JSON_TOKEN_REGEX =
+  /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?)/g;
+
 function highlightJsonLine(line: string): React.ReactNode {
+  JSON_TOKEN_REGEX.lastIndex = 0;
   const tokens: React.ReactNode[] = [];
-  const regex =
-    /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
 
-  while ((match = regex.exec(line)) !== null) {
+  while ((match = JSON_TOKEN_REGEX.exec(line)) !== null) {
     if (match.index > lastIndex) {
       tokens.push(line.slice(lastIndex, match.index));
     }
     const text = match[0];
     if (text.startsWith('"')) {
-      const isKey = line.slice(regex.lastIndex).trimStart().startsWith(':');
+      const isKey = line.slice(JSON_TOKEN_REGEX.lastIndex).trimStart().startsWith(':');
       tokens.push(
         <span key={key++} className={isKey ? 'text-[#9cdcfe]' : 'text-[#ce9178]'}>
           {text}
@@ -139,7 +164,7 @@ function highlightJsonLine(line: string): React.ReactNode {
         </span>
       );
     }
-    lastIndex = regex.lastIndex;
+    lastIndex = JSON_TOKEN_REGEX.lastIndex;
   }
 
   if (lastIndex < line.length) {
@@ -148,15 +173,17 @@ function highlightJsonLine(line: string): React.ReactNode {
   return tokens;
 }
 
+const CSS_TOKEN_REGEX =
+  /(\/\*[\s\S]*?\*\/|@[a-zA-Z-]+|#[0-9a-fA-F]{3,8}\b|[a-zA-Z-]+(?=\s*:)|"[^"]*"|'[^']*'|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|dvh|s|ms)?\b)/g;
+
 function highlightCssLine(line: string): React.ReactNode {
+  CSS_TOKEN_REGEX.lastIndex = 0;
   const tokens: React.ReactNode[] = [];
-  const regex =
-    /(\/\*[\s\S]*?\*\/|@[a-zA-Z-]+|#[0-9a-fA-F]{3,8}\b|[a-zA-Z-]+(?=\s*:)|"[^"]*"|'[^']*'|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|dvh|s|ms)?\b)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
 
-  while ((match = regex.exec(line)) !== null) {
+  while ((match = CSS_TOKEN_REGEX.exec(line)) !== null) {
     if (match.index > lastIndex) {
       tokens.push(line.slice(lastIndex, match.index));
     }
@@ -179,7 +206,7 @@ function highlightCssLine(line: string): React.ReactNode {
           {text}
         </span>
       );
-    } else if (/^\d/.test(text)) {
+    } else if (text[0] >= '0' && text[0] <= '9') {
       tokens.push(
         <span key={key++} className="text-[#b5cea8]">
           {text}
@@ -192,7 +219,7 @@ function highlightCssLine(line: string): React.ReactNode {
         </span>
       );
     }
-    lastIndex = regex.lastIndex;
+    lastIndex = CSS_TOKEN_REGEX.lastIndex;
   }
 
   if (lastIndex < line.length) {
@@ -282,15 +309,17 @@ const JS_DECL_KEYWORDS = new Set([
   'this'
 ]);
 
+const JS_TOKEN_REGEX =
+  /(\/\/.*$|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b[a-zA-Z_$][a-zA-Z0-9_$]*\b|\b\d+(?:\.\d+)?\b)/g;
+
 function highlightJsLine(line: string): React.ReactNode {
+  JS_TOKEN_REGEX.lastIndex = 0;
   const tokens: React.ReactNode[] = [];
-  const regex =
-    /(\/\/.*$|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b[a-zA-Z_$][a-zA-Z0-9_$]*\b|\b\d+(?:\.\d+)?\b)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
 
-  while ((match = regex.exec(line)) !== null) {
+  while ((match = JS_TOKEN_REGEX.exec(line)) !== null) {
     if (match.index > lastIndex) {
       tokens.push(line.slice(lastIndex, match.index));
     }
@@ -307,7 +336,7 @@ function highlightJsLine(line: string): React.ReactNode {
           {text}
         </span>
       );
-    } else if (/^\d/.test(text)) {
+    } else if (text[0] >= '0' && text[0] <= '9') {
       tokens.push(
         <span key={key++} className="text-[#b5cea8]">
           {text}
@@ -325,7 +354,7 @@ function highlightJsLine(line: string): React.ReactNode {
           {text}
         </span>
       );
-    } else if (line[regex.lastIndex] === '(') {
+    } else if (line[JS_TOKEN_REGEX.lastIndex] === '(') {
       tokens.push(
         <span key={key++} className="text-[#dcdcaa]">
           {text}
@@ -334,7 +363,7 @@ function highlightJsLine(line: string): React.ReactNode {
     } else {
       tokens.push(text);
     }
-    lastIndex = regex.lastIndex;
+    lastIndex = JS_TOKEN_REGEX.lastIndex;
   }
 
   if (lastIndex < line.length) {
