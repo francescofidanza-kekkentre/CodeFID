@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DownloadCloud,
   Laptop,
@@ -38,6 +38,15 @@ export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
   const [installedToast, setInstalledToast] = useState(false);
   const [showConsole, setShowConsole] = useState(false);
   const [logs, setLogs] = useState<ConsoleEntry[]>([]);
+  const installToastTimeouts = useRef(new Set<number>());
+
+  useEffect(() => {
+    const timeouts = installToastTimeouts.current;
+    return () => {
+      timeouts.forEach((timeout) => window.clearTimeout(timeout));
+      timeouts.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -57,10 +66,21 @@ export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
     return () => window.removeEventListener('message', handler);
   }, []);
 
-  const srcDoc = useMemo(
-    () => (files.length === 0 ? '' : buildPreviewHtml(files, simulateOffline)),
-    [files, simulateOffline, reloadKey]
-  );
+  const isEmpty = files.length === 0;
+  const htmlContent = files.find((file) => file.path === 'index.html')?.content ?? '';
+  const cssContent = files.find((file) => file.path === 'styles.css')?.content ?? '';
+  const jsContent = files.find((file) => file.path === 'app.js')?.content ?? '';
+  const srcDoc = useMemo(() => {
+    if (isEmpty) return '';
+    return buildPreviewHtml(
+      [
+        { path: 'index.html', content: htmlContent, language: 'html' },
+        { path: 'styles.css', content: cssContent, language: 'css' },
+        { path: 'app.js', content: jsContent, language: 'javascript' }
+      ],
+      simulateOffline
+    );
+  }, [isEmpty, htmlContent, cssContent, jsContent, simulateOffline]);
 
   const getFrameDimensions = () => {
     if (device === 'responsive') {
@@ -259,7 +279,12 @@ export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
                   onClick={() => {
                     setShowInstallBanner(false);
                     setInstalledToast(true);
-                    setTimeout(() => setInstalledToast(false), 3000);
+                    const timeouts = installToastTimeouts.current;
+                    const timeout = window.setTimeout(() => {
+                      timeouts.delete(timeout);
+                      setInstalledToast(false);
+                    }, 3000);
+                    timeouts.add(timeout);
                   }}
                   className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold"
                 >
@@ -280,7 +305,7 @@ export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
           )}
 
           {/* Live Sandboxed Iframe or Empty State */}
-          {files.length === 0 ? (
+          {isEmpty ? (
             <div className="flex-1 bg-[#1e1e1e] flex flex-col items-center justify-center p-6 text-center text-[#858585]">
               <Tablet className="w-10 h-10 text-[#3c3c3c] mb-3" />
               <p className="text-sm font-medium text-[#cccccc]">Anteprima vuota</p>
