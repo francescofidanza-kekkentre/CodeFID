@@ -58,6 +58,27 @@ function serializeMessagesForStorage(msgs: AgentMessage[]): AgentMessage[] {
   );
 }
 
+const PERSIST_DEBOUNCE_MS = 400;
+
+function persistProjectsToStorage(projectList: PwaProject[]) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projectList));
+  } catch {
+    // Fallback: strip file snapshots from chat histories if storage quota is tight
+    try {
+      const compact = projectList.map((p) => ({
+        ...p,
+        chatHistory: (p.chatHistory || [])
+          .slice(-100)
+          .map((m) => ({ ...m, snapshotFiles: undefined }))
+      }));
+      localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(compact));
+    } catch {
+      // Ignore storage errors in private mode
+    }
+  }
+}
+
 function createEmptyProject(): PwaProject {
   return {
     id: 'empty-workspace',
@@ -288,39 +309,40 @@ export function App() {
     };
   }, [isAgentRunning]);
 
-  const persistProjectsToStorage = (projectList: PwaProject[]) => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projectList));
-    } catch {
-      // Fallback: strip file snapshots from chat histories if storage quota is tight
-      try {
-        const compact = projectList.map((p) => ({
-          ...p,
-          chatHistory: (p.chatHistory || [])
-            .slice(-100)
-            .map((m) => ({ ...m, snapshotFiles: undefined }))
-        }));
-        localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(compact));
-      } catch {
-        // Ignore storage errors in private mode
-      }
-    }
-  };
+  // Save projects to localStorage. Writes are batched (typing or streaming would otherwise
+  // serialize every project on each update) and flushed immediately when the page is hidden or closed.
+  const projectsRef = useRef(projects);
+  const persistTimerRef = useRef<number | null>(null);
 
-  // Save states to localStorage
   useEffect(() => {
-    persistProjectsToStorage(projects);
+    projectsRef.current = projects;
+    if (persistTimerRef.current !== null) window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      persistProjectsToStorage(projects);
+    }, PERSIST_DEBOUNCE_MS);
   }, [projects]);
 
   useEffect(() => {
-    const persistOnExit = () => persistProjectsToStorage(projects);
-    window.addEventListener('pagehide', persistOnExit);
-    window.addEventListener('beforeunload', persistOnExit);
-    return () => {
-      window.removeEventListener('pagehide', persistOnExit);
-      window.removeEventListener('beforeunload', persistOnExit);
+    const flushPendingSave = () => {
+      if (persistTimerRef.current === null) return;
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+      persistProjectsToStorage(projectsRef.current);
     };
-  }, [projects]);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave();
+    };
+    window.addEventListener('pagehide', flushPendingSave);
+    window.addEventListener('beforeunload', flushPendingSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingSave);
+      window.removeEventListener('beforeunload', flushPendingSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      flushPendingSave();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -943,6 +965,66 @@ export function App() {
     [activeProject.files, activeFilePath]
   );
 
+  const openIntegrations = (tab: 'github' | 'firebase' | 'agents') => {
+    setIntegrationsTab(tab);
+    setIntegrationsOpen(true);
+  };
+
+  const handleOpenGitHub = () => {
+    if (githubConfig.connected) {
+      setCommitModalOpen(true);
+    } else {
+      openIntegrations('github');
+    }
+  };
+
+  const handleChangeAgent = (agent: AgentId) =>
+    setAgentConfig((prev) => ({ ...prev, activeAgent: agent }));
+
+  // Panels shared by several layouts (only one layout is rendered at a time)
+  const editorPanel = (
+    <TouchCodeEditor
+      files={activeProject.files}
+      activeFilePath={activeFilePath}
+      onSelectFile={setActiveFilePath}
+      onUpdateFileContent={handleUpdateFileContent}
+      onCreateFile={handleCreateFile}
+      onAskAgentAboutFile={handleAskAgentAboutFile}
+      agentModifiedFiles={agentModifiedFiles}
+      pendingFileChange={
+        pendingChanges?.files.find((f) => f.path === activeFile?.path) || null
+      }
+    />
+  );
+
+  const agentPanel = (
+    <AgentStudioPanel
+      messages={messages}
+      agentConfig={agentConfig}
+      isRunning={isAgentRunning}
+      activeProjectFiles={activeProject.files}
+      onChangeAgent={handleChangeAgent}
+      onUpdateAgentConfig={setAgentConfig}
+      onSendPrompt={handleSendAgentPrompt}
+      onStopAgent={handleStopAgent}
+      onRunBridgeCommand={handleRunBridgeCommand}
+      onSelectFile={(path) => setActiveFilePath(path)}
+      onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
+      onOpenSettings={() => openIntegrations('agents')}
+      onOpenGuidedSetup={() => openGuidedSetup('agent')}
+      pendingChanges={pendingChanges}
+      onAcceptPendingChanges={handleAcceptPendingChanges}
+      onRejectPendingChanges={handleRejectPendingChanges}
+      onAcceptSingleFile={handleAcceptSingleFile}
+      onRejectSingleFile={handleRejectSingleFile}
+      onClearChat={handleClearChat}
+    />
+  );
+
+  const previewPanel = (
+    <LivePwaPreview files={activeProject.files} manifestConfig={activeProject.manifestConfig} />
+  );
+
   return (
     <div
       style={{ paddingBottom: 'var(--keyboard-inset, 0px)' }}
@@ -977,15 +1059,10 @@ export function App() {
           }
         }}
         activeAgent={agentConfig.activeAgent}
-        onChangeAgent={(agent: AgentId) =>
-          setAgentConfig((prev) => ({ ...prev, activeAgent: agent }))
-        }
+        onChangeAgent={handleChangeAgent}
         pwaScore={pwaAudit.score}
         onOpenPwaStudio={() => setPwaStudioOpen(true)}
-        onOpenIntegrations={(tab) => {
-          setIntegrationsTab(tab);
-          setIntegrationsOpen(true);
-        }}
+        onOpenIntegrations={openIntegrations}
         onOpenCommitModal={() => {
           setCommitModalMode('commit');
           setCommitModalOpen(true);
@@ -1019,26 +1096,13 @@ export function App() {
             }
           }}
           onCreateFile={handleCreateFile}
-          onOpenGitHub={() => {
-            if (githubConfig.connected) {
-              setCommitModalOpen(true);
-            } else {
-              setIntegrationsTab('github');
-              setIntegrationsOpen(true);
-            }
-          }}
+          onOpenGitHub={handleOpenGitHub}
           onCloneGitHub={() => {
             setCloneModalOpen(true);
           }}
-          onOpenFirebase={() => {
-            setIntegrationsTab('firebase');
-            setIntegrationsOpen(true);
-          }}
+          onOpenFirebase={() => openIntegrations('firebase')}
           onOpenPwaStudio={() => setPwaStudioOpen(true)}
-          onOpenSettings={() => {
-            setIntegrationsTab('agents');
-            setIntegrationsOpen(true);
-          }}
+          onOpenSettings={() => openIntegrations('agents')}
           onOpenGuidedSetup={() => openGuidedSetup('agent')}
           onFocusAgents={() => {
             setExplorerOpen(true);
@@ -1072,48 +1136,12 @@ export function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 h-full overflow-hidden">
             {/* Codice (Editor) */}
             <div className="lg:col-span-7 h-1/2 lg:h-full min-h-0 overflow-hidden border-b lg:border-b-0 lg:border-r border-[#2b2b2b]">
-              <TouchCodeEditor
-                files={activeProject.files}
-                activeFilePath={activeFilePath}
-                onSelectFile={setActiveFilePath}
-                onUpdateFileContent={handleUpdateFileContent}
-                onCreateFile={handleCreateFile}
-                onAskAgentAboutFile={handleAskAgentAboutFile}
-                agentModifiedFiles={agentModifiedFiles}
-                pendingFileChange={
-                  pendingChanges?.files.find((f) => f.path === activeFile?.path) || null
-                }
-              />
+              {editorPanel}
             </div>
 
             {/* Agente (Agent Studio) */}
             <div className="lg:col-span-5 h-1/2 lg:h-full min-h-0 overflow-hidden">
-              <AgentStudioPanel
-                messages={messages}
-                agentConfig={agentConfig}
-                isRunning={isAgentRunning}
-                activeProjectFiles={activeProject.files}
-                onChangeAgent={(agent) =>
-                  setAgentConfig((prev) => ({ ...prev, activeAgent: agent }))
-                }
-                onUpdateAgentConfig={setAgentConfig}
-                onSendPrompt={handleSendAgentPrompt}
-                onStopAgent={handleStopAgent}
-                onRunBridgeCommand={handleRunBridgeCommand}
-                onSelectFile={(path) => setActiveFilePath(path)}
-                onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
-                onOpenSettings={() => {
-                  setIntegrationsTab('agents');
-                  setIntegrationsOpen(true);
-                }}
-                onOpenGuidedSetup={() => openGuidedSetup('agent')}
-                pendingChanges={pendingChanges}
-                onAcceptPendingChanges={handleAcceptPendingChanges}
-                onRejectPendingChanges={handleRejectPendingChanges}
-                onAcceptSingleFile={handleAcceptSingleFile}
-                onRejectSingleFile={handleRejectSingleFile}
-                onClearChat={handleClearChat}
-              />
+              {agentPanel}
             </div>
           </div>
         )}
@@ -1121,54 +1149,15 @@ export function App() {
         {layoutMode === 'split-3' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 h-full overflow-hidden">
             <div className="md:col-span-1 lg:col-span-4 xl:col-span-3 h-full min-h-0 overflow-hidden border-b md:border-b-0 border-slate-800/80">
-              <AgentStudioPanel
-                messages={messages}
-                agentConfig={agentConfig}
-                isRunning={isAgentRunning}
-                activeProjectFiles={activeProject.files}
-                onChangeAgent={(agent) =>
-                  setAgentConfig((prev) => ({ ...prev, activeAgent: agent }))
-                }
-                onUpdateAgentConfig={setAgentConfig}
-                onSendPrompt={handleSendAgentPrompt}
-                onStopAgent={handleStopAgent}
-                onRunBridgeCommand={handleRunBridgeCommand}
-                onSelectFile={(path) => setActiveFilePath(path)}
-                onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
-                onOpenSettings={() => {
-                  setIntegrationsTab('agents');
-                  setIntegrationsOpen(true);
-                }}
-                onOpenGuidedSetup={() => openGuidedSetup('agent')}
-                pendingChanges={pendingChanges}
-                onAcceptPendingChanges={handleAcceptPendingChanges}
-                onRejectPendingChanges={handleRejectPendingChanges}
-                onAcceptSingleFile={handleAcceptSingleFile}
-                onRejectSingleFile={handleRejectSingleFile}
-                onClearChat={handleClearChat}
-              />
+              {agentPanel}
             </div>
 
             <div className="md:col-span-1 lg:col-span-4 xl:col-span-5 h-full min-h-0 overflow-hidden border-b lg:border-b-0 border-slate-800/80">
-              <TouchCodeEditor
-                files={activeProject.files}
-                activeFilePath={activeFilePath}
-                onSelectFile={setActiveFilePath}
-                onUpdateFileContent={handleUpdateFileContent}
-                onCreateFile={handleCreateFile}
-                onAskAgentAboutFile={handleAskAgentAboutFile}
-                agentModifiedFiles={agentModifiedFiles}
-                pendingFileChange={
-                  pendingChanges?.files.find((f) => f.path === activeFile?.path) || null
-                }
-              />
+              {editorPanel}
             </div>
 
             <div className="md:col-span-2 lg:col-span-4 xl:col-span-4 h-full min-h-0 overflow-hidden">
-              <LivePwaPreview
-                files={activeProject.files}
-                manifestConfig={activeProject.manifestConfig}
-              />
+              {previewPanel}
             </div>
           </div>
         )}
@@ -1176,24 +1165,10 @@ export function App() {
         {layoutMode === 'code-preview' && (
           <div className="grid grid-cols-1 md:grid-cols-12 h-full overflow-hidden">
             <div className="md:col-span-6 h-full min-h-0 overflow-hidden">
-              <TouchCodeEditor
-                files={activeProject.files}
-                activeFilePath={activeFilePath}
-                onSelectFile={setActiveFilePath}
-                onUpdateFileContent={handleUpdateFileContent}
-                onCreateFile={handleCreateFile}
-                onAskAgentAboutFile={handleAskAgentAboutFile}
-                agentModifiedFiles={agentModifiedFiles}
-                pendingFileChange={
-                  pendingChanges?.files.find((f) => f.path === activeFile?.path) || null
-                }
-              />
+              {editorPanel}
             </div>
             <div className="md:col-span-6 h-full min-h-0 overflow-hidden">
-              <LivePwaPreview
-                files={activeProject.files}
-                manifestConfig={activeProject.manifestConfig}
-              />
+              {previewPanel}
             </div>
           </div>
         )}
@@ -1205,9 +1180,7 @@ export function App() {
                 messages={messages}
                 agentConfig={agentConfig}
                 isRunning={isAgentRunning}
-                onChangeAgent={(agent) =>
-                  setAgentConfig((prev) => ({ ...prev, activeAgent: agent }))
-                }
+                onChangeAgent={handleChangeAgent}
                 onUpdateAgentConfig={setAgentConfig}
                 onSendPrompt={handleSendAgentPrompt}
                 onRunBridgeCommand={handleRunBridgeCommand}
@@ -1216,10 +1189,7 @@ export function App() {
                   setLayoutMode('code-agent');
                 }}
                 onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
-                onOpenSettings={() => {
-                  setIntegrationsTab('agents');
-                  setIntegrationsOpen(true);
-                }}
+                onOpenSettings={() => openIntegrations('agents')}
                 onOpenGuidedSetup={() => openGuidedSetup('agent')}
                 pendingChanges={pendingChanges}
                 onAcceptPendingChanges={handleAcceptPendingChanges}
@@ -1228,20 +1198,14 @@ export function App() {
               />
             </div>
             <div className="md:col-span-7 h-full min-h-0 overflow-hidden">
-              <LivePwaPreview
-                files={activeProject.files}
-                manifestConfig={activeProject.manifestConfig}
-              />
+              {previewPanel}
             </div>
           </div>
         )}
 
         {layoutMode === 'preview-only' && (
           <div className="h-full w-full overflow-hidden">
-            <LivePwaPreview
-              files={activeProject.files}
-              manifestConfig={activeProject.manifestConfig}
-            />
+            {previewPanel}
           </div>
         )}
           </main>
@@ -1269,19 +1233,9 @@ export function App() {
         bridgeConnected={agentConfig.bridgeConnected}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
-        onOpenGitHub={() => {
-          if (githubConfig.connected) {
-            setCommitModalOpen(true);
-          } else {
-            setIntegrationsTab('github');
-            setIntegrationsOpen(true);
-          }
-        }}
+        onOpenGitHub={handleOpenGitHub}
         onOpenPwaStudio={() => setPwaStudioOpen(true)}
-        onOpenAgents={() => {
-          setIntegrationsTab('agents');
-          setIntegrationsOpen(true);
-        }}
+        onOpenAgents={() => openIntegrations('agents')}
       />
 
       {/* PWA Manifest, Service Worker & Readiness Audit Studio */}
@@ -1306,10 +1260,7 @@ export function App() {
         activeProject={activeProject}
         onReplaceProjectFiles={handleReplaceProjectFiles}
         onClearModifiedHighlights={handleMarkProjectSynced}
-        onOpenGitHubSettings={() => {
-          setIntegrationsTab('github');
-          setIntegrationsOpen(true);
-        }}
+        onOpenGitHubSettings={() => openIntegrations('github')}
       />
 
       {/* Dedicated GitHub Repo Picker & Clone Modal */}
@@ -1318,10 +1269,7 @@ export function App() {
         onClose={() => setCloneModalOpen(false)}
         githubConfig={githubConfig}
         onClonedRepo={handleClonedRepo}
-        onOpenGitHubSettings={() => {
-          setIntegrationsTab('github');
-          setIntegrationsOpen(true);
-        }}
+        onOpenGitHubSettings={() => openIntegrations('github')}
       />
 
       {/* GitHub, Firebase & Agent/Bridge Integrations Drawer */}
