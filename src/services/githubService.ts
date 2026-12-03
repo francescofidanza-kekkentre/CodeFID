@@ -216,40 +216,42 @@ export async function pullRepoFilesFromGitHub(params: {
     })
     .slice(0, 120);
 
-  const loadedFiles: ProjectFile[] = [];
-  const BATCH_SIZE = 8;
-
-  for (let i = 0; i < blobs.length; i += BATCH_SIZE) {
-    const batch = blobs.slice(i, i + BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async (blob: any): Promise<ProjectFile | null> => {
-        try {
-          const url = blob.sha
-            ? `${GH_API}/repos/${repoFullName}/git/blobs/${blob.sha}`
-            : `${GH_API}/repos/${repoFullName}/contents/${blob.path
-                .split('/')
-                .map(encodeURIComponent)
-                .join('/')}?ref=${encodeURIComponent(branch)}`;
-          const fileRes = await fetch(url, { headers: ghHeaders(token) });
-          if (!fileRes.ok) return null;
-          const fileData = await fileRes.json();
-          if (!fileData.content) return null;
-          return {
-            path: blob.path,
-            content: decodeBase64Utf8(fileData.content),
-            language: detectFileLanguage(blob.path),
-            modified: false
-          };
-        } catch {
-          return null;
-        }
-      })
-    );
-    for (const file of results) {
-      if (file) loadedFiles.push(file);
+  const downloadFile = async (blob: any): Promise<ProjectFile | null> => {
+    try {
+      const url = blob.sha
+        ? `${GH_API}/repos/${repoFullName}/git/blobs/${blob.sha}`
+        : `${GH_API}/repos/${repoFullName}/contents/${blob.path
+            .split('/')
+            .map(encodeURIComponent)
+            .join('/')}?ref=${encodeURIComponent(branch)}`;
+      const fileRes = await fetch(url, { headers: ghHeaders(token) });
+      if (!fileRes.ok) return null;
+      const fileData = await fileRes.json();
+      if (!fileData.content) return null;
+      return {
+        path: blob.path,
+        content: decodeBase64Utf8(fileData.content),
+        language: detectFileLanguage(blob.path),
+        modified: false
+      };
+    } catch {
+      return null;
     }
-  }
+  };
 
+  const results: (ProjectFile | null)[] = new Array(blobs.length);
+  const MAX_CONCURRENT_DOWNLOADS = 8;
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_CONCURRENT_DOWNLOADS, blobs.length) }, async () => {
+      while (nextIndex < blobs.length) {
+        const index = nextIndex++;
+        results[index] = await downloadFile(blobs[index]);
+      }
+    })
+  );
+
+  const loadedFiles = results.filter((file): file is ProjectFile => file !== null);
   loadedFiles.sort((a, b) => a.path.localeCompare(b.path));
 
   if (!loadedFiles.length) {

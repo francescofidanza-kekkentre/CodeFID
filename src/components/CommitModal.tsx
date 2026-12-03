@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -47,6 +47,15 @@ export const CommitModal: React.FC<CommitModalProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sessionCompleted, setSessionCompleted] = useState(false);
+  const scrollTimeouts = useRef(new Set<number>());
+
+  useEffect(() => {
+    const timeouts = scrollTimeouts.current;
+    return () => {
+      timeouts.forEach((timeout) => window.clearTimeout(timeout));
+      timeouts.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -256,9 +265,12 @@ export const CommitModal: React.FC<CommitModalProps> = ({
                 }}
                 onFocus={(e) => {
                   const target = e.currentTarget;
-                  setTimeout(() => {
+                  const timeouts = scrollTimeouts.current;
+                  const timeout = window.setTimeout(() => {
+                    timeouts.delete(timeout);
                     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }, 250);
+                  timeouts.add(timeout);
                 }}
                 placeholder="Es: feat: aggiornamento interfaccia chat"
                 className={`w-full bg-[#141414] text-white text-xs sm:text-sm rounded-xl px-3 py-2.5 border focus:outline-none transition ${

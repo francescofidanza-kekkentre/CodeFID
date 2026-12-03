@@ -18,30 +18,27 @@ function setCors(res) {
 }
 
 async function detectCliTools() {
-  const checks = {
-    antigravityCli: false,
-    claudeCli: false,
-    gitCli: false,
-    firebaseCli: false,
+  const isAvailable = async (command) => {
+    try {
+      await execAsync(command);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const [antigravityCli, claudeCli, gitCli, firebaseCli] = await Promise.all([
+    isAvailable('which agy || which antigravity'),
+    isAvailable('which claude'),
+    isAvailable('which git'),
+    isAvailable('which firebase')
+  ]);
+  return {
+    antigravityCli,
+    claudeCli,
+    gitCli,
+    firebaseCli,
     nodeVersion: process.version
   };
-  try {
-    await execAsync('which agy || which antigravity');
-    checks.antigravityCli = true;
-  } catch {}
-  try {
-    await execAsync('which claude');
-    checks.claudeCli = true;
-  } catch {}
-  try {
-    await execAsync('which git');
-    checks.gitCli = true;
-  } catch {}
-  try {
-    await execAsync('which firebase');
-    checks.firebaseCli = true;
-  } catch {}
-  return checks;
 }
 
 const server = http.createServer(async (req, res) => {
