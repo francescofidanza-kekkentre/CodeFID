@@ -43,7 +43,15 @@ Tieni per te architettura, decisioni e integrazione finale.
 - `node_modules` è in `.gitignore`, quindi non compare nei worktree. Se manca nella radice,
   esegui prima `npm install`; poi, dopo aver creato un worktree, collegalo con
   `ln -s ../../node_modules .worktrees/<agente>-<compito>/node_modules`.
-- Di' a Codex di verificare con `npm run build` (dalla cartella del worktree).
+- Nei worktree **non usare `npm run build`**: `tsc -b` scrive il suo stato incrementale in
+  `node_modules/.tmp`, condiviso tra tutti i worktree tramite il link, e nella sandbox di Codex
+  `node_modules` è in sola lettura. Verifica invece, dalla cartella del worktree, con:
+  ```
+  node_modules/.bin/tsc -p tsconfig.app.json --noEmit
+  node_modules/.bin/vite build --configLoader runner
+  ```
+  La build finisce nella `dist/` del worktree (ignorata da git). Di' a Codex di usare questi comandi.
+- `npm run build` resta il controllo finale nella radice del progetto, dopo il merge in main.
 
 ## Come delegare
 1. Crea un worktree dentro il progetto:
@@ -59,9 +67,10 @@ Tieni per te architettura, decisioni e integrazione finale.
    - Gemini: `cd .worktrees/<agente>-<compito> && agy -p "<domanda>"`
 3. Istruzioni sempre precise: file coinvolti, cosa fare, criterio di completamento.
 4. Codex non fa commit: digli di lasciare le modifiche nel worktree senza committare.
-5. Rivedi le modifiche (`git -C .worktrees/<cartella> diff`) e lancia `npm run build`.
-   Non fidarti senza controllare.
-6. Se la revisione è ok, fai tu il commit nel branch dell'agente, poi il merge in main.
+5. Rivedi le modifiche (`git -C .worktrees/<cartella> diff`) e lancia i due comandi di verifica
+   (vedi sopra). Non fidarti senza controllare.
+6. Se la revisione è ok, fai tu il commit nel branch dell'agente, poi il merge in main
+   e `npm run build` nella radice.
 7. Dopo il merge: `git worktree remove .worktrees/<cartella>` e `git branch -d <branch>`.
 
 ## Regole
