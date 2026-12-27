@@ -3,12 +3,13 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Purge any leftover Cache Storage so the UI is always loaded live from GitHub Pages
+// Purge the caches left by old CodeFID versions so the UI is always loaded live from GitHub
+// Pages. Cache Storage is shared by every PWA on the same domain: delete only our own names
+// (keep in sync with public/sw.js).
 if ('caches' in window) {
-  caches
-    .keys()
-    .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
-    .catch(() => {});
+  Promise.all(
+    ['codefid-tablet-ide-v1', 'visualfidcodingapp-v2'].map((key) => caches.delete(key))
+  ).catch(() => {});
 }
 
 // Register no-cache Service Worker without HTTP cache for sw.js itself
