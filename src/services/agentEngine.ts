@@ -38,15 +38,23 @@ export const CLAUDE_MODELS: ModelOption[] = [
   { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (Fast)', supportsThinking: false }
 ];
 
+export const DEFAULT_OPENAI_MODEL = 'gpt-6.2-sol';
+
 export const OPENAI_MODELS: ModelOption[] = [
-  { id: 'codex-mini-latest', label: 'ChatGPT Codex Mini (Consigliato Coding)', supportsThinking: true },
-  { id: 'gpt-5-codex', label: 'GPT-5 Codex', supportsThinking: true },
-  { id: 'gpt-5', label: 'GPT-5', supportsThinking: true },
-  { id: 'o4-mini', label: 'OpenAI o4-mini (Reasoning)', supportsThinking: true },
-  { id: 'o3', label: 'OpenAI o3 (Reasoning)', supportsThinking: true },
-  { id: 'gpt-4.1', label: 'GPT-4.1 (Coding)', supportsThinking: false },
-  { id: 'gpt-4o', label: 'GPT-4o', supportsThinking: false }
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol (Consigliato Coding)', supportsThinking: true },
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra (Progetti complessi)', supportsThinking: true },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra (Veloce)', supportsThinking: true },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna (Economico)', supportsThinking: true }
 ];
+
+/** Models already shut down by OpenAI that older versions of the app could have saved. */
+export const RETIRED_OPENAI_MODELS = new Set([
+  'codex-mini-latest',
+  'gpt-5-codex',
+  'gpt-5',
+  'o4-mini',
+  'o3'
+]);
 
 export function isGeminiThinkingModel(id: string, apiFlag?: boolean): boolean {
   if (typeof apiFlag === 'boolean') return apiFlag;
@@ -58,7 +66,7 @@ export function isClaudeThinkingModel(id: string): boolean {
 }
 
 export function isOpenAIThinkingModel(id: string): boolean {
-  return /(^|[-/])(codex|o1|o3|o4|gpt-5)/i.test(id) || id.toLowerCase().includes('codex');
+  return /(^|[-/])(codex|o1|o3|o4|gpt-[5-9])/i.test(id) || id.toLowerCase().includes('codex');
 }
 
 export function modelSupportsThinking(modelId: string, modelsList?: ModelOption[]): boolean {
@@ -237,7 +245,7 @@ export function fetchAvailableOpenAIModels(apiKey: string, options?: ModelCatalo
     if (!Array.isArray(data?.data)) return;
     const rawList = data.data;
     const excludedRe =
-      /(realtime|audio|tts|whisper|dall-e|embedding|moderation|transcribe|image|sora|search|instruct|babbage|davinci)/i;
+      /(realtime|audio|tts|whisper|dall-e|embedding|moderation|transcribe|image|sora|search|instruct|babbage|davinci|-live|cyber|gpt-oss|rosalind|chat-latest)/i;
     const allowedRe = /^(gpt-|codex|o1|o3|o4|chatgpt-)/i;
 
     const models: ModelOption[] = rawList
@@ -253,9 +261,9 @@ export function fetchAvailableOpenAIModels(apiKey: string, options?: ModelCatalo
         supportsThinking: isOpenAIThinkingModel(m.id)
       }))
       .sort((a: ModelOption, b: ModelOption) => {
-        const aCodex = a.id.toLowerCase().includes('codex') ? 0 : 1;
-        const bCodex = b.id.toLowerCase().includes('codex') ? 0 : 1;
-        if (aCodex !== bCodex) return aCodex - bCodex;
+        const aGpt = a.id.startsWith('gpt-') ? 0 : 1;
+        const bGpt = b.id.startsWith('gpt-') ? 0 : 1;
+        if (aGpt !== bGpt) return aGpt - bGpt;
         return b.id.localeCompare(a.id, undefined, { numeric: true });
       });
 
@@ -335,10 +343,10 @@ function buildSystemPrompt(
     agent === 'claude'
       ? 'Sei Claude Code Agent integrato in CodeFID (Tablet PWA Studio). Sei specializzato in UI/UX touch per tablet, JavaScript moderno, CSS avanzato e architetture Progressive Web App.'
       : agent === 'openai'
-      ? 'Sei ChatGPT (OpenAI Codex) Agent integrato in CodeFID (Tablet PWA Studio). Sei un coding agent autonomo specializzato in sviluppo software, refactoring mirato, debugging, TypeScript/JavaScript, UI touch e PWA.'
+      ? 'Sei ChatGPT (OpenAI) Agent integrato in CodeFID (Tablet PWA Studio). Sei un coding agent autonomo specializzato in sviluppo software, refactoring mirato, debugging, TypeScript/JavaScript, UI touch e PWA.'
       : agent === 'antigravity'
       ? 'Sei Google Antigravity Agent integrato in CodeFID (Tablet PWA Studio). Sei un agente autonomo full-stack specializzato in pianificazione multi-step, Service Worker offline-first, integrazione Firebase e GitHub CI/CD.'
-      : 'Siete un Multi-Agent Swarm (Antigravity, Claude e ChatGPT Codex) che collabora sui file del progetto.';
+      : 'Siete un Multi-Agent Swarm (Antigravity, Claude e ChatGPT) che collabora sui file del progetto.';
 
   const activeInfo = activeFilePath
     ? `\nFile attualmente attivo nell'editor dell'utente: "${activeFilePath}". Se l'utente fa riferimento a "questo file", "qui" o non specifica un percorso, riferisciti prioritariamente a questo file.`
@@ -1223,7 +1231,7 @@ async function callGeminiAntigravityApi(
     replyText: cleanedText + fallbackNote,
     agentLabel:
       agentMode === 'swarm'
-        ? `Swarm (Antigravity${usedSupportsThinking ? ` ${levelName}` : ''} + Claude)`
+        ? `Swarm (Antigravity${usedSupportsThinking ? ` ${levelName}` : ''})`
         : `Antigravity (${usedModel}${usedSupportsThinking ? ` ${levelName}` : ''})`,
     toolCalls,
     updatedFiles
@@ -1303,7 +1311,7 @@ async function readOpenAISseText(
 
   onPartialText?.(formatStreamingPreview(accumulated));
   if (!accumulated.trim()) {
-    throw new Error('OpenAI (Codex) ha restituito una risposta vuota. Riprova o cambia modello.');
+    throw new Error('ChatGPT ha restituito una risposta vuota. Riprova o cambia modello.');
   }
   return { text: accumulated, truncated };
 }
@@ -1315,7 +1323,7 @@ async function callOpenAIApi(
   history?: AgentMessage[],
   options: AgentRunOptions = {}
 ): Promise<AgentExecutionResult> {
-  const model = config.openaiModel || 'codex-mini-latest';
+  const model = config.openaiModel || DEFAULT_OPENAI_MODEL;
   const supportsThinking = isOpenAIThinkingModel(model);
   const effort = config.agentLevel || 'medium';
   const levelName = getLevelDisplayName(config.agentLevel);
@@ -1391,7 +1399,7 @@ async function callOpenAIApi(
 
   return {
     replyText: cleanedText,
-    agentLabel: supportsThinking ? `ChatGPT Codex (${model} ${levelName})` : `ChatGPT (${model})`,
+    agentLabel: supportsThinking ? `ChatGPT (${model} ${levelName})` : `ChatGPT (${model})`,
     toolCalls,
     updatedFiles
   };
@@ -1428,77 +1436,81 @@ export async function runAgentTask(params: {
 
   // 1. Real Multi-Agent Swarm
   if (activeAgent === 'swarm') {
-    if (hasGemini && hasClaude) {
-      const agyPrompt = `[Ruolo: Antigravity Architect nello Swarm]\nProgetta la struttura, i file PWA/logica e prepara la base per questa richiesta:\n${prompt}`;
-      const step1 = await callGeminiAntigravityApi(
-        agyPrompt,
-        agentConfig,
-        files,
-        'antigravity',
-        history,
-        {
-          signal,
-          activeFilePath,
-          onPartialText: onPartialText
-            ? (t) => onPartialText(`### 1. Antigravity\n${t}`)
-            : undefined
-        }
-      );
-
-      const claudePrompt = `[Ruolo: Claude UI/Frontend Builder nello Swarm]\nAntigravity ha appena lavorato su questa richiesta:\n"${prompt}"\n\nRifinisci UI/UX touch, CSS, layout e codice interattivo sui file risultanti.`;
-      const levelName = getLevelDisplayName(agentConfig.agentLevel);
-      const step1Header = `### 1. Antigravity (${agentConfig.antigravityModel || 'Gemini'} ${levelName})\n${step1.replyText}\n\n---\n\n`;
-      const step2 = await callClaudeApi(claudePrompt, agentConfig, step1.updatedFiles, history, {
-        signal,
-        activeFilePath,
-        onPartialText: onPartialText
-          ? (t) => onPartialText(`${step1Header}### 2. Claude\n${t}`)
-          : undefined
+    // Every configured provider takes a turn on the files left by the previous one
+    type SwarmStep = {
+      name: string;
+      model: string;
+      role: string;
+      task: string;
+      run: (
+        stepPrompt: string,
+        stepFiles: ProjectFile[],
+        options: AgentRunOptions
+      ) => Promise<AgentExecutionResult>;
+    };
+    const steps: SwarmStep[] = [];
+    if (hasGemini) {
+      steps.push({
+        name: 'Antigravity',
+        model: agentConfig.antigravityModel || 'Gemini',
+        role: 'Antigravity Architect',
+        task: '',
+        run: (p, f, o) => callGeminiAntigravityApi(p, agentConfig, f, 'antigravity', history, o)
       });
-
-      return {
-        replyText:
-          step1Header + `### 2. Claude (${agentConfig.claudeModel || 'Sonnet'} ${levelName})\n${step2.replyText}`,
-        agentLabel: `Swarm (Antigravity + Claude ${levelName})`,
-        toolCalls: [...step1.toolCalls, ...step2.toolCalls],
-        updatedFiles: step2.updatedFiles
-      };
+    }
+    if (hasClaude) {
+      steps.push({
+        name: 'Claude',
+        model: agentConfig.claudeModel || 'Sonnet',
+        role: 'Claude UI/Frontend Builder',
+        task: 'Rifinisci UI/UX touch, CSS, layout e codice interattivo sui file risultanti.',
+        run: (p, f, o) => callClaudeApi(p, agentConfig, f, history, o)
+      });
+    }
+    if (hasOpenAI) {
+      steps.push({
+        name: 'ChatGPT',
+        model: agentConfig.openaiModel || DEFAULT_OPENAI_MODEL,
+        role: 'ChatGPT Builder',
+        task: 'Rifinisci codice, logica e UI sui file risultanti.',
+        run: (p, f, o) => callOpenAIApi(p, agentConfig, f, history, o)
+      });
     }
 
-    if (hasGemini && hasOpenAI) {
-      const agyPrompt = `[Ruolo: Antigravity Architect nello Swarm]\nProgetta la struttura e prepara la base per questa richiesta:\n${prompt}`;
-      const step1 = await callGeminiAntigravityApi(
-        agyPrompt,
-        agentConfig,
-        files,
-        'antigravity',
-        history,
-        {
+    if (steps.length > 1) {
+      const levelName = getLevelDisplayName(agentConfig.agentLevel);
+      const toolCalls: AgentToolCall[] = [];
+      let currentFiles = files;
+      let transcript = '';
+
+      for (const [index, step] of steps.entries()) {
+        const previous = steps.slice(0, index).map((s) => s.name);
+        const stepPrompt =
+          index === 0
+            ? `[Ruolo: ${step.role} nello Swarm]\nProgetta la struttura, i file PWA/logica e prepara la base per questa richiesta:\n${prompt}`
+            : `[Ruolo: ${step.role} nello Swarm]\n${previous.join(' e ')} ${
+                previous.length > 1 ? 'hanno' : 'ha'
+              } appena lavorato su questa richiesta:\n"${prompt}"\n\n${step.task}`;
+        const done = transcript;
+        const result = await step.run(stepPrompt, currentFiles, {
           signal,
           activeFilePath,
           onPartialText: onPartialText
-            ? (t) => onPartialText(`### 1. Antigravity\n${t}`)
+            ? (t) => onPartialText(`${done}### ${index + 1}. ${step.name}\n${t}`)
             : undefined
-        }
-      );
-
-      const codexPrompt = `[Ruolo: ChatGPT Codex Builder nello Swarm]\nAntigravity ha appena lavorato su questa richiesta:\n"${prompt}"\n\nRifinisci codice, logica e UI sui file risultanti.`;
-      const levelName = getLevelDisplayName(agentConfig.agentLevel);
-      const step1Header = `### 1. Antigravity (${agentConfig.antigravityModel || 'Gemini'} ${levelName})\n${step1.replyText}\n\n---\n\n`;
-      const step2 = await callOpenAIApi(codexPrompt, agentConfig, step1.updatedFiles, history, {
-        signal,
-        activeFilePath,
-        onPartialText: onPartialText
-          ? (t) => onPartialText(`${step1Header}### 2. ChatGPT Codex\n${t}`)
-          : undefined
-      });
+        });
+        currentFiles = result.updatedFiles;
+        toolCalls.push(...result.toolCalls);
+        transcript += `### ${index + 1}. ${step.name} (${step.model} ${levelName})\n${result.replyText}${
+          index < steps.length - 1 ? '\n\n---\n\n' : ''
+        }`;
+      }
 
       return {
-        replyText:
-          step1Header + `### 2. ChatGPT Codex (${agentConfig.openaiModel || 'codex-mini-latest'} ${levelName})\n${step2.replyText}`,
-        agentLabel: `Swarm (Antigravity + Codex ${levelName})`,
-        toolCalls: [...step1.toolCalls, ...step2.toolCalls],
-        updatedFiles: step2.updatedFiles
+        replyText: transcript,
+        agentLabel: `Swarm (${steps.map((s) => s.name).join(' + ')} ${levelName})`,
+        toolCalls,
+        updatedFiles: currentFiles
       };
     }
 
@@ -1529,6 +1541,9 @@ export async function runAgentTask(params: {
   }
 
   // 2. Built-in Autonomous Agent Engine (works immediately on tablet without requiring external keys)
+  const builtinName =
+    activeAgent === 'claude' ? 'Claude' : activeAgent === 'openai' ? 'ChatGPT' : 'Antigravity';
+  const builtinLabel = activeAgent === 'claude' ? 'Claude Code Agent' : `${builtinName} Agent`;
   const lower = prompt.toLowerCase();
   const nextFiles = files.map((f) => ({ ...f }));
   const toolCalls: AgentToolCall[] = [];
@@ -1571,9 +1586,7 @@ export async function runAgentTask(params: {
 
     const appJs = nextFiles.find((f) => f.path === 'app.js');
     if (appJs && !appJs.content.includes('serviceWorker')) {
-      const updatedJs = `${appJs.content}\n\n// Auto-registered by ${
-        activeAgent === 'claude' ? 'Claude' : 'Antigravity'
-      }\nif ('serviceWorker' in navigator) {\n  window.addEventListener('load', () => {\n    navigator.serviceWorker.register('sw.js').catch(console.error);\n  });\n}\n`;
+      const updatedJs = `${appJs.content}\n\n// Auto-registered by ${builtinName}\nif ('serviceWorker' in navigator) {\n  window.addEventListener('load', () => {\n    navigator.serviceWorker.register('sw.js').catch(console.error);\n  });\n}\n`;
       upsertFile('app.js', updatedJs, 'javascript', 'Aggiunta registrazione automatica Service Worker in app.js');
     }
 
@@ -1592,11 +1605,7 @@ export async function runAgentTask(params: {
           ? `**Swarm completato (Antigravity + Claude):**\n- **Antigravity** ha generato e validato \`manifest.json\` e \`sw.js\` con strategia \`${manifestConfig.cacheStrategy}\`.\n- **Claude** ha verificato la registrazione del Service Worker in \`app.js\`.\n- **PWA Score attuale:** **${audit.score}/100**.`
           : `Ho ottimizzato l'infrastruttura PWA del progetto aggiornando \`manifest.json\` e \`sw.js\` per il funzionamento offline su tablet. Il punteggio di conformità PWA è ora **${audit.score}/100**.`,
       agentLabel:
-        activeAgent === 'claude'
-          ? 'Claude Code Agent'
-          : activeAgent === 'swarm'
-          ? 'Swarm (Antigravity + Claude)'
-          : 'Antigravity Agent',
+        activeAgent === 'swarm' ? 'Swarm (Antigravity + Claude)' : builtinLabel,
       toolCalls,
       updatedFiles: nextFiles
     };
@@ -1642,7 +1651,7 @@ export async function syncStateToFirestore(collectionName, docId, payload) {
 
     return {
       replyText: `Ho configurato l'integrazione **Firebase** per la tua PWA:\n1. Creato \`firebaseConfig.js\` con configurazione progetto e helper per sincronizzare i dati su **Firestore**.\n2. Creato \`firebase.json\` con le regole di rewrite SPA e gli header \`Cache-Control: no-cache\` per \`sw.js\` su **Firebase Hosting**.`,
-      agentLabel: activeAgent === 'claude' ? 'Claude Code Agent' : 'Antigravity Agent',
+      agentLabel: builtinLabel,
       toolCalls,
       updatedFiles: nextFiles
     };
@@ -1690,7 +1699,7 @@ jobs:
 
     return {
       replyText: `Ho generato la pipeline CI/CD in \`.github/workflows/deploy-pwa.yml\`. Ad ogni push sul branch \`main\` dal pannello GitHub di CodeFID, la tua PWA verrà pubblicata automaticamente su **GitHub Pages** con supporto HTTPS e Service Worker.`,
-      agentLabel: activeAgent === 'claude' ? 'Claude Code Agent' : 'Antigravity Agent',
+      agentLabel: builtinLabel,
       toolCalls,
       updatedFiles: nextFiles
     };
@@ -1712,7 +1721,7 @@ jobs:
         '</body>',
         `  <div id="${widgetId}" class="ai-floating-dock">
     <div class="ai-dock-info">
-      <span class="ai-pill">✨ ${activeAgent === 'claude' ? 'Claude' : activeAgent === 'swarm' ? 'Swarm' : 'Antigravity'} Live Feature</span>
+      <span class="ai-pill">✨ ${activeAgent === 'swarm' ? 'Swarm' : builtinName} Live Feature</span>
       <strong id="ai-feature-label">${featureTitle.slice(0, 65)}</strong>
     </div>
     <div class="ai-dock-controls">
@@ -1800,11 +1809,7 @@ document.getElementById('ai-sync-btn')?.addEventListener('click', () => {
   }
 
   const agentDisplayName =
-    activeAgent === 'claude'
-      ? 'Claude Code Agent'
-      : activeAgent === 'swarm'
-      ? 'Swarm (Antigravity Architect + Claude Builder)'
-      : 'Antigravity Agent';
+    activeAgent === 'swarm' ? 'Swarm (Antigravity Architect + Claude Builder)' : builtinLabel;
 
   return {
     replyText:

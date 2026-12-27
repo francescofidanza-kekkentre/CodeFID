@@ -454,7 +454,7 @@ export const TabletTopBar: React.FC<TabletTopBarProps> = ({
             }`}
           >
             <Code2 className="w-3.5 h-3.5" />
-            <span>Codex</span>
+            <span>ChatGPT</span>
           </button>
           <button
             onClick={() => onChangeAgent('swarm')}
@@ -540,7 +540,7 @@ export const TabletTopBar: React.FC<TabletTopBarProps> = ({
         <button
           onClick={() => onOpenIntegrations('agents')}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 text-xs font-medium transition"
-          title="Configura API Keys Claude / Antigravity e CLI Bridge"
+          title="Configura API Keys Claude / Antigravity / ChatGPT e CLI Bridge"
         >
           <span
             className={`w-2 h-2 rounded-full ${

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   FileCode2,
   Plus,
   Sparkles,
@@ -18,7 +19,7 @@ interface TouchCodeEditorProps {
   onSelectFile: (path: string) => void;
   onUpdateFileContent: (path: string, newContent: string) => void;
   onCreateFile: (path: string) => void;
-  onAskAgentAboutFile: (agent: 'claude' | 'antigravity', file: ProjectFile) => void;
+  onAskAgentAboutFile: (agent: 'claude' | 'antigravity' | 'openai', file: ProjectFile) => void;
   agentModifiedFiles?: string[];
   pendingFileChange?: PendingFileChange | null;
 }
@@ -221,6 +222,14 @@ export const TouchCodeEditor = React.memo(function TouchCodeEditor({
               <span className="hidden xl:inline">Claude</span>
             </button>
             <button
+              onClick={() => onAskAgentAboutFile('openai', activeFile)}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium transition"
+              title="Migliora questo file con ChatGPT"
+            >
+              <Bot className="w-3 h-3" />
+              <span className="hidden xl:inline">ChatGPT</span>
+            </button>
+            <button
               onClick={handleFormatCode}
               className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
               title="Formatta codice"
@@ -321,7 +330,7 @@ export const TouchCodeEditor = React.memo(function TouchCodeEditor({
               autoComplete="off"
               autoCorrect="off"
               className="relative z-10 w-full h-full p-3 pb-8 bg-transparent text-transparent caret-white font-mono text-xs lg:text-[13px] leading-6 whitespace-pre resize-none focus:outline-none overflow-auto selection:bg-[#264f78]/70"
-              placeholder="Scrivi codice qui o chiedi a Claude / Antigravity..."
+              placeholder="Scrivi codice qui o chiedi a Claude / Antigravity / ChatGPT..."
             />
           </div>
         </div>

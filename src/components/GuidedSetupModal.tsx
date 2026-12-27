@@ -325,10 +325,10 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5 font-bold">
                     <Cpu className="w-4 h-4 text-emerald-400" />
-                    <span>ChatGPT Codex</span>
+                    <span>ChatGPT</span>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    OpenAI Codex, GPT-5 e modelli o3/o4.
+                    Codice, logica e refactoring con OpenAI.
                   </p>
                 </button>
 
@@ -459,7 +459,7 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[11px] text-slate-400">
-                          OpenAI ChatGPT / Codex API Key
+                          OpenAI ChatGPT API Key
                         </label>
                         <a
                           href="https://platform.openai.com/api-keys"
@@ -483,6 +483,9 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                         placeholder="sk-proj-..."
                         className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
                       />
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        L&apos;abbonamento ChatGPT non include l&apos;API: serve una chiave OpenAI con credito attivo.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -574,7 +577,7 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                     <span>Motore Integrato (Zero Configurazione)</span>
                   </div>
                   <p className="text-slate-400 text-[11px] leading-relaxed">
-                    Puoi iniziare subito senza chiavi API. Quando vorrai usare i modelli cloud completi di Claude o Gemini, potrai inserire le chiavi da &ldquo;API &amp; Bridge&rdquo;.
+                    Puoi iniziare subito senza chiavi API. Quando vorrai usare i modelli cloud completi di Claude, Gemini o ChatGPT, potrai inserire le chiavi da &ldquo;API &amp; Bridge&rdquo;.
                   </p>
                 </div>
               )}

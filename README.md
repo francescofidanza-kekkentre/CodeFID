@@ -11,10 +11,11 @@
    - **Simulatore**: Test full-screen con cornici **iPad Pro**, **Galaxy Tab**, **Mobile** e rotazione Portrait/Landscape.
    - **Touch Keys Bar**: Barra rapida sopra l'editor con i simboli di programmazione (`Tab`, `{`, `}`, `(`, `)`, `[`, `]`, `=>`, `</>`, `;`, `async`, `await`, `const`) pensata per tastiere touch.
 
-2. **Multi-Agent Studio (Antigravity, Claude & Swarm)**:
+2. **Multi-Agent Studio (Antigravity, Claude, ChatGPT & Swarm)**:
    - **Antigravity Agent**: Architettura PWA, generazione `manifest.json`, Service Worker offline (`sw.js`), configurazione Firebase e GitHub Actions. Supporta **Gemini API Key** e **Antigravity CLI Bridge (`agy`)**.
    - **Claude Code Agent**: Creazione e refactoring di UI touch, CSS avanzato e logica JavaScript. Supporta **Anthropic API Key** diretta dal browser (`claude-3-7-sonnet-latest`).
-   - **Dual-Agent Swarm**: Coordina Antigravity + Claude in parallelo con log dettagliato delle tool-call (`write_file`, `edit_file`, `audit_pwa`) e ripristino snapshot in 1 tap.
+   - **ChatGPT Agent**: Codice, logica e refactoring con i modelli OpenAI. Richiede una **OpenAI API Key** con credito (l'abbonamento ChatGPT non include l'API).
+   - **Swarm**: fa lavorare in sequenza sugli stessi file tutti gli agenti con una chiave configurata (Antigravity, Claude, ChatGPT), con log dettagliato delle tool-call (`write_file`, `edit_file`, `audit_pwa`) e ripristino snapshot in 1 tap.
 
 3. **PWA Studio & Audit Live**:
    - Configuratore visuale per `manifest.json` e strategie di caching del Service Worker (`StaleWhileRevalidate`, `CacheFirst`, `NetworkFirst`).
