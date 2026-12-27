@@ -90,6 +90,10 @@ function decodeBase64Utf8(b64: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+function encodeRepoPath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
 export async function pushProjectToGitHub(params: {
   token: string;
   repoFullName: string;
@@ -101,7 +105,7 @@ export async function pushProjectToGitHub(params: {
   let committedCount = 0;
 
   for (const file of files) {
-    const fileUrl = `${GH_API}/repos/${repoFullName}/contents/${file.path}`;
+    const fileUrl = `${GH_API}/repos/${repoFullName}/contents/${encodeRepoPath(file.path)}`;
     let existingSha: string | undefined;
 
     const getRes = await fetch(`${fileUrl}?ref=${encodeURIComponent(branch)}`, {
@@ -220,14 +224,11 @@ export async function pullRepoFilesFromGitHub(params: {
     try {
       const url = blob.sha
         ? `${GH_API}/repos/${repoFullName}/git/blobs/${blob.sha}`
-        : `${GH_API}/repos/${repoFullName}/contents/${blob.path
-            .split('/')
-            .map(encodeURIComponent)
-            .join('/')}?ref=${encodeURIComponent(branch)}`;
+        : `${GH_API}/repos/${repoFullName}/contents/${encodeRepoPath(blob.path)}?ref=${encodeURIComponent(branch)}`;
       const fileRes = await fetch(url, { headers: ghHeaders(token) });
       if (!fileRes.ok) return null;
       const fileData = await fileRes.json();
-      if (!fileData.content) return null;
+      if (typeof fileData.content !== 'string') return null;
       return {
         path: blob.path,
         content: decodeBase64Utf8(fileData.content),
@@ -239,23 +240,31 @@ export async function pullRepoFilesFromGitHub(params: {
     }
   };
 
-  const results: (ProjectFile | null)[] = new Array(blobs.length);
+  let stopped = false;
+  const results: ProjectFile[] = new Array(blobs.length);
   const MAX_CONCURRENT_DOWNLOADS = 8;
   let nextIndex = 0;
   await Promise.all(
     Array.from({ length: Math.min(MAX_CONCURRENT_DOWNLOADS, blobs.length) }, async () => {
-      while (nextIndex < blobs.length) {
+      while (!stopped && nextIndex < blobs.length) {
         const index = nextIndex++;
-        results[index] = await downloadFile(blobs[index]);
+        const blob = blobs[index];
+        let file = await downloadFile(blob);
+        if (stopped) return;
+        if (!file) file = await downloadFile(blob);
+        if (!file) {
+          stopped = true;
+          throw new Error(`Impossibile scaricare il file ${blob.path} dopo due tentativi.`);
+        }
+        results[index] = file;
       }
     })
   );
 
-  const loadedFiles = results.filter((file): file is ProjectFile => file !== null);
-  loadedFiles.sort((a, b) => a.path.localeCompare(b.path));
+  results.sort((a, b) => a.path.localeCompare(b.path));
 
-  if (!loadedFiles.length) {
+  if (!results.length) {
     throw new Error('Nessun file di codice compatibile trovato nel repository selezionato.');
   }
-  return loadedFiles;
+  return results;
 }

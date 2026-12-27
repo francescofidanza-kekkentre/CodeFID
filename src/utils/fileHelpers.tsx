@@ -82,6 +82,26 @@ export function saveStoredJson(key: string, value: unknown): void {
   }
 }
 
+function commonLineBounds(oldLines: string[], newLines: string[]) {
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  ) {
+    prefix++;
+  }
+  let suffix = 0;
+  while (
+    suffix < oldLines.length - prefix &&
+    suffix < newLines.length - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  return { prefix, suffix };
+}
+
 /**
  * Computes the number of added and deleted lines between two file contents.
  * Uses LCS for normal-sized files and a fast frequency fallback for very large files.
@@ -116,14 +136,20 @@ export function computeLineDiffStats(
     };
   }
 
-  const m = oldLines.length;
-  const n = newLines.length;
+  const { prefix, suffix } = commonLineBounds(oldLines, newLines);
+  const deleted = oldLines.length - prefix - suffix;
+  const added = newLines.length - prefix - suffix;
+  if (!deleted || !added) return { deleted, added };
+
+  const [rows, cols] = deleted >= added ? [oldLines, newLines] : [newLines, oldLines];
+  const m = Math.max(deleted, added);
+  const n = Math.min(deleted, added);
   let prev = new Uint32Array(n + 1);
   let curr = new Uint32Array(n + 1);
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      if (oldLines[i - 1] === newLines[j - 1]) {
+      if (rows[prefix + i - 1] === cols[prefix + j - 1]) {
         curr[j] = prev[j - 1] + 1;
       } else {
         curr[j] = prev[j] >= curr[j - 1] ? prev[j] : curr[j - 1];
@@ -132,13 +158,12 @@ export function computeLineDiffStats(
     const tmp = prev;
     prev = curr;
     curr = tmp;
-    curr.fill(0);
   }
 
   const lcs = prev[n];
   return {
-    deleted: m - lcs,
-    added: n - lcs
+    deleted: deleted - lcs,
+    added: added - lcs
   };
 }
 
@@ -165,23 +190,7 @@ export function computeUnifiedDiffPreview(
     return oldLines.slice(0, maxLines).map((text) => ({ type: 'del', text }));
   }
 
-  let prefix = 0;
-  while (
-    prefix < oldLines.length &&
-    prefix < newLines.length &&
-    oldLines[prefix] === newLines[prefix]
-  ) {
-    prefix++;
-  }
-  let suffix = 0;
-  while (
-    suffix < oldLines.length - prefix &&
-    suffix < newLines.length - prefix &&
-    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
-  ) {
-    suffix++;
-  }
-
+  const { prefix, suffix } = commonLineBounds(oldLines, newLines);
   const a = oldLines.slice(prefix, oldLines.length - suffix);
   const b = newLines.slice(prefix, newLines.length - suffix);
   const out: DiffLine[] = [];
@@ -193,7 +202,13 @@ export function computeUnifiedDiffPreview(
     }
   }
 
-  if (a.length * b.length <= 160_000) {
+  if (!a.length || !b.length) {
+    const lines = a.length ? a : b;
+    const type = a.length ? 'del' : 'add';
+    for (let i = 0; i < lines.length && out.length < maxLines; i++) {
+      out.push({ type, text: lines[i] });
+    }
+  } else if (a.length * b.length <= 160_000) {
     const m = a.length;
     const n = b.length;
     const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
