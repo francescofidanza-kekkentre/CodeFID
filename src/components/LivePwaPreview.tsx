@@ -38,6 +38,7 @@ export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview(
   const [installedToast, setInstalledToast] = useState(false);
   const [showConsole, setShowConsole] = useState(false);
   const [logs, setLogs] = useState<ConsoleEntry[]>([]);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const installToastTimeouts = useRef(new Set<number>());
 
   useEffect(() => {
@@ -50,13 +51,15 @@ export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview(
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
+      // Accept messages only from the preview frame; its content is untrusted project code
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       if (event.data && event.data.source === 'codefid-preview') {
         setLogs((prev) => [
           ...prev.slice(-49),
           {
             id: `${Date.now()}-${Math.random()}`,
-            level: event.data.level || 'info',
-            message: event.data.message || '',
+            level: ['warn', 'error'].includes(event.data.level) ? event.data.level : 'info',
+            message: String(event.data.message ?? ''),
             time: new Date().toLocaleTimeString()
           }
         ]);
@@ -316,9 +319,10 @@ export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview(
           ) : (
             <iframe
               key={reloadKey}
+              ref={iframeRef}
               title="Live Tablet PWA Preview"
               srcDoc={srcDoc}
-              sandbox="allow-scripts allow-modals allow-forms allow-same-origin"
+              sandbox="allow-scripts allow-modals allow-forms"
               className="w-full flex-1 bg-slate-900 border-0"
             />
           )}

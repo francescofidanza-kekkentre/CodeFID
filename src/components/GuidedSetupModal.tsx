@@ -129,9 +129,9 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
         username: user.login,
         avatarUrl: user.avatar_url,
         selectedRepo:
-          githubConfig.selectedRepo || userRepos[0]?.full_name || '',
+          githubConfig.selectedRepo,
         branch:
-          githubConfig.branch || userRepos[0]?.default_branch || 'main',
+          githubConfig.branch || 'main',
         connected: true
       });
       setGhStatus(
@@ -511,8 +511,23 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                         npm run bridge
                       </code>
                     </li>
-                    <li>Verifica l&apos;URL qui sotto e premi Testa Connessione.</li>
+                    <li>Copia qui sotto il token mostrato nel terminale.</li>
+                    <li>Verifica l&apos;URL e premi Testa Connessione.</li>
                   </ol>
+                  <input
+                    type="password"
+                    value={agentConfig.bridgeToken || ''}
+                    onChange={(e) =>
+                      onUpdateAgentConfig({
+                        ...agentConfig,
+                        bridgeToken: e.target.value
+                      })
+                    }
+                    autoComplete="off"
+                    aria-label="Token del bridge"
+                    placeholder="Token mostrato all'avvio di npm run bridge"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                  />
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -660,6 +675,11 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                           }
                           className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                         >
+                          {!repos.some((r) => r.full_name === githubConfig.selectedRepo) && (
+                            <option value={githubConfig.selectedRepo}>
+                              {githubConfig.selectedRepo || 'Seleziona un repository...'}
+                            </option>
+                          )}
                           {repos.map((r) => (
                             <option key={r.id} value={r.full_name}>
                               {r.full_name} ({r.default_branch})
