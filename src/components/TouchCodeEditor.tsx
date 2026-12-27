@@ -42,7 +42,7 @@ const TOUCH_KEYS = [
   { label: 'console.log', insert: 'console.log()' }
 ];
 
-export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
+export const TouchCodeEditor = React.memo(function TouchCodeEditor({
   files,
   activeFilePath,
   onSelectFile,
@@ -51,7 +51,7 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
   onAskAgentAboutFile,
   agentModifiedFiles = [],
   pendingFileChange = null
-}) => {
+}: TouchCodeEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const preRef = useRef<HTMLPreElement | null>(null);
@@ -120,11 +120,28 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
     }
   };
 
-  const handleCopy = () => {
+  const copyTimer = useRef<number | undefined>(undefined);
+  const copyRequest = useRef(0);
+
+  useEffect(() => () => {
+    copyRequest.current++;
+    window.clearTimeout(copyTimer.current);
+  }, []);
+
+  const handleCopy = async () => {
     if (!activeFile) return;
-    navigator.clipboard?.writeText(activeFile.content);
+    const request = ++copyRequest.current;
+    window.clearTimeout(copyTimer.current);
+    setCopied(false);
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(activeFile.content);
+    } catch {
+      return;
+    }
+    if (request !== copyRequest.current) return;
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
   };
 
   const handleNewFilePrompt = () => {
@@ -349,4 +366,4 @@ export const TouchCodeEditor: React.FC<TouchCodeEditorProps> = ({
       </div>
     </div>
   );
-};
+});

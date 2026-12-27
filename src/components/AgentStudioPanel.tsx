@@ -44,7 +44,7 @@ interface AgentStudioPanelProps {
   isRunning: boolean;
   activeProjectFiles?: ProjectFile[];
   onChangeAgent: (agent: AgentId) => void;
-  onUpdateAgentConfig: (config: AgentConfig) => void;
+  onUpdateAgentConfig: React.Dispatch<React.SetStateAction<AgentConfig>>;
   onSendPrompt: (prompt: string) => void;
   onStopAgent?: () => void;
   onRunBridgeCommand: (cmd: string) => void;
@@ -79,7 +79,107 @@ const QUICK_PROMPTS = [
   }
 ];
 
-export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
+type MessageRowProps = AgentMessage &
+  Pick<AgentStudioPanelProps, 'onSelectFile' | 'onRestoreSnapshot'>;
+
+const MessageRow = React.memo(function MessageRow({
+  onSelectFile,
+  onRestoreSnapshot,
+  ...msg
+}: MessageRowProps) {
+  const isUser = msg.role === 'user';
+  return (
+    <div
+      className={`rounded-2xl p-3 border text-xs leading-relaxed ${
+        isUser
+          ? 'bg-indigo-600/20 border-indigo-500/30 text-indigo-100 ml-4'
+          : 'bg-slate-900/90 border-slate-800/90 text-slate-200 mr-2'
+      }`}
+    >
+      <div className="flex items-center justify-between mb-1.5 text-[11px] text-slate-400">
+        <span className="font-semibold text-slate-200">
+          {isUser ? 'Tu (Tablet)' : msg.agentLabel || msg.agent.toUpperCase()}
+        </span>
+        <span>{msg.timestamp}</span>
+      </div>
+
+      <div className="whitespace-pre-wrap">{msg.content}</div>
+
+      {/* Modified Files Highlight Banner */}
+      {msg.modifiedFiles && msg.modifiedFiles.length > 0 && (
+        <div className="mt-2.5 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>File modificati ({msg.modifiedFiles.length})</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {msg.modifiedFiles.map((filePath) => (
+              <button
+                key={filePath}
+                onClick={() => onSelectFile(filePath)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-mono text-[11px] font-semibold transition"
+                title={`Apri ${filePath} nell'editor`}
+              >
+                <FileCode className="w-3 h-3 text-emerald-300 shrink-0" />
+                <span>{filePath}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tool Calls List */}
+      {msg.toolCalls && msg.toolCalls.length > 0 && (
+        <div className="mt-2.5 pt-2.5 border-t border-slate-800 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <Wrench className="w-3 h-3 text-indigo-400" />
+            <span>Operazioni Eseguite sui File ({msg.toolCalls.length})</span>
+          </div>
+          {msg.toolCalls.map((tc) => (
+            <div
+              key={tc.id}
+              className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800/80 rounded-xl px-2.5 py-1.5"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <div className="truncate">
+                  <span className="font-mono text-[11px] text-indigo-300 mr-1.5">
+                    {tc.tool}
+                  </span>
+                  <span className="text-slate-300 text-[11px]">{tc.summary}</span>
+                </div>
+              </div>
+              {tc.targetFile && (
+                <button
+                  onClick={() => onSelectFile(tc.targetFile!)}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-mono text-[10px] shrink-0"
+                >
+                  <FileCode className="w-3 h-3" />
+                  <span>{tc.targetFile}</span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Restore Snapshot Button */}
+      {msg.snapshotFiles && msg.toolCalls && msg.toolCalls.length > 0 && (
+        <div className="mt-2 flex justify-end">
+          <button
+            onClick={() => onRestoreSnapshot(msg.snapshotFiles!)}
+            className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-amber-300 transition"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Ripristina versione precedente</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
+
+export const AgentStudioPanel = React.memo(function AgentStudioPanel({
   messages,
   agentConfig,
   isRunning,
@@ -99,7 +199,7 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
   onAcceptSingleFile,
   onRejectSingleFile,
   onClearChat
-}) => {
+}: AgentStudioPanelProps) {
   const [input, setInput] = useState('');
   const [geminiModels, setGeminiModels] = useState<ModelOption[]>(DEFAULT_ANTIGRAVITY_MODELS);
   const [claudeModels, setClaudeModels] = useState<ModelOption[]>(CLAUDE_MODELS);
@@ -114,12 +214,17 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     setExpandedDiffPath(pendingChanges?.files[0]?.path || null);
   }, [pendingChanges?.id]);
 
-  const expandedDiffLines = useMemo(() => {
-    if (!pendingChanges || !expandedDiffPath) return null;
-    const oldContent = activeProjectFiles.find((f) => f.path === expandedDiffPath)?.content || '';
-    const newContent = pendingChanges.updatedFiles.find((f) => f.path === expandedDiffPath)?.content || '';
-    return computeUnifiedDiffPreview(oldContent, newContent, 80);
-  }, [pendingChanges, expandedDiffPath, activeProjectFiles]);
+  const diffPath = pendingChanges ? expandedDiffPath : null;
+  const oldContent = diffPath
+    ? activeProjectFiles.find((f) => f.path === diffPath)?.content || ''
+    : '';
+  const newContent = diffPath
+    ? pendingChanges?.updatedFiles.find((f) => f.path === diffPath)?.content || ''
+    : '';
+  const expandedDiffLines = useMemo(
+    () => diffPath ? computeUnifiedDiffPreview(oldContent, newContent, 80) : null,
+    [diffPath, oldContent, newContent]
+  );
 
   const lastMessageContent = messages[messages.length - 1]?.content;
 
@@ -127,78 +232,96 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages.length, lastMessageContent, isRunning]);
 
+  const geminiRequest = useRef(0);
   const loadGeminiModels = async (options?: { force?: boolean }) => {
+    const request = ++geminiRequest.current;
+    const apiKey = agentConfig.geminiApiKey;
     setLoadingModels(true);
     try {
-      const models = await fetchAvailableGeminiModels(agentConfig.geminiApiKey, options);
+      const models = await fetchAvailableGeminiModels(apiKey, options);
+      if (request !== geminiRequest.current) return;
       setGeminiModels(models);
-      if (models.length > 0 && !models.some((m) => m.id === agentConfig.antigravityModel)) {
+      if (!models.length) return;
+      onUpdateAgentConfig((prev) => {
+        if (prev.geminiApiKey !== apiKey || models.some((m) => m.id === prev.antigravityModel)) {
+          return prev;
+        }
         const preferred =
           models.find((m) => m.id === 'gemini-4-hydrogen') ||
           models.find((m) => m.id === 'gemini-4-argon') ||
           models.find((m) => m.id === 'gemini-3.8-flash') ||
           models[0];
-        onUpdateAgentConfig({
-          ...agentConfig,
-          antigravityModel: preferred.id
-        });
-      }
+        return { ...prev, antigravityModel: preferred.id };
+      });
     } finally {
-      setLoadingModels(false);
+      if (request === geminiRequest.current) setLoadingModels(false);
     }
   };
 
   useEffect(() => {
     loadGeminiModels();
+    return () => { geminiRequest.current++; };
   }, [agentConfig.geminiApiKey]);
 
+  const claudeRequest = useRef(0);
   const loadClaudeModels = async (options?: { force?: boolean }) => {
+    const request = ++claudeRequest.current;
+    const apiKey = agentConfig.claudeApiKey;
     setLoadingClaudeModels(true);
     try {
-      const models = await fetchAvailableClaudeModels(agentConfig.claudeApiKey, options);
+      const models = await fetchAvailableClaudeModels(apiKey, options);
+      if (request !== claudeRequest.current) return;
       setClaudeModels(models);
-      if (models.length > 0 && !models.some((m) => m.id === agentConfig.claudeModel)) {
+      if (!models.length) return;
+      onUpdateAgentConfig((prev) => {
+        if (prev.claudeApiKey !== apiKey || models.some((m) => m.id === prev.claudeModel)) {
+          return prev;
+        }
         const preferred =
           models.find((m) => m.id.includes('sonnet')) ||
           models.find((m) => m.id.includes('opus')) ||
           models[0];
-        onUpdateAgentConfig({
-          ...agentConfig,
-          claudeModel: preferred.id
-        });
-      }
+        return { ...prev, claudeModel: preferred.id };
+      });
     } finally {
-      setLoadingClaudeModels(false);
+      if (request === claudeRequest.current) setLoadingClaudeModels(false);
     }
   };
 
   useEffect(() => {
     loadClaudeModels();
+    return () => { claudeRequest.current++; };
   }, [agentConfig.claudeApiKey]);
 
+  const openaiRequest = useRef(0);
   const loadOpenAIModels = async (options?: { force?: boolean }) => {
+    const request = ++openaiRequest.current;
+    const apiKey = agentConfig.openaiApiKey || '';
     setLoadingOpenAIModels(true);
     try {
-      const models = await fetchAvailableOpenAIModels(agentConfig.openaiApiKey || '', options);
+      const models = await fetchAvailableOpenAIModels(apiKey, options);
+      if (request !== openaiRequest.current) return;
       setOpenaiModels(models);
-      if (models.length > 0 && !models.some((m) => m.id === agentConfig.openaiModel)) {
+      if (!models.length) return;
+      onUpdateAgentConfig((prev) => {
+        if (prev.openaiApiKey !== apiKey || models.some((m) => m.id === prev.openaiModel)) {
+          return prev;
+        }
         const preferred =
           models.find((m) => m.id.includes('codex')) ||
           models.find((m) => m.id.startsWith('gpt-5')) ||
           models.find((m) => m.id.startsWith('o4')) ||
           models[0];
-        onUpdateAgentConfig({
-          ...agentConfig,
-          openaiModel: preferred.id
-        });
-      }
+        return { ...prev, openaiModel: preferred.id };
+      });
     } finally {
-      setLoadingOpenAIModels(false);
+      if (request === openaiRequest.current) setLoadingOpenAIModels(false);
     }
   };
 
   useEffect(() => {
     loadOpenAIModels();
+    return () => { openaiRequest.current++; };
   }, [agentConfig.openaiApiKey]);
 
   const effectiveGeminiModels = geminiModels.some((m) => m.id === agentConfig.antigravityModel)
@@ -531,99 +654,14 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
             )}
           </div>
         )}
-        {messages.map((msg) => {
-          const isUser = msg.role === 'user';
-          return (
-            <div
-              key={msg.id}
-              className={`rounded-2xl p-3 border text-xs leading-relaxed ${
-                isUser
-                  ? 'bg-indigo-600/20 border-indigo-500/30 text-indigo-100 ml-4'
-                  : 'bg-slate-900/90 border-slate-800/90 text-slate-200 mr-2'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1.5 text-[11px] text-slate-400">
-                <span className="font-semibold text-slate-200">
-                  {isUser ? 'Tu (Tablet)' : msg.agentLabel || msg.agent.toUpperCase()}
-                </span>
-                <span>{msg.timestamp}</span>
-              </div>
-
-              <div className="whitespace-pre-wrap">{msg.content}</div>
-
-              {/* Modified Files Highlight Banner */}
-              {msg.modifiedFiles && msg.modifiedFiles.length > 0 && (
-                <div className="mt-2.5 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>File modificati ({msg.modifiedFiles.length})</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {msg.modifiedFiles.map((filePath) => (
-                      <button
-                        key={filePath}
-                        onClick={() => onSelectFile(filePath)}
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-mono text-[11px] font-semibold transition"
-                        title={`Apri ${filePath} nell'editor`}
-                      >
-                        <FileCode className="w-3 h-3 text-emerald-300 shrink-0" />
-                        <span>{filePath}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Tool Calls List */}
-              {msg.toolCalls && msg.toolCalls.length > 0 && (
-                <div className="mt-2.5 pt-2.5 border-t border-slate-800 space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                    <Wrench className="w-3 h-3 text-indigo-400" />
-                    <span>Operazioni Eseguite sui File ({msg.toolCalls.length})</span>
-                  </div>
-                  {msg.toolCalls.map((tc) => (
-                    <div
-                      key={tc.id}
-                      className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800/80 rounded-xl px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <div className="truncate">
-                          <span className="font-mono text-[11px] text-indigo-300 mr-1.5">
-                            {tc.tool}
-                          </span>
-                          <span className="text-slate-300 text-[11px]">{tc.summary}</span>
-                        </div>
-                      </div>
-                      {tc.targetFile && (
-                        <button
-                          onClick={() => onSelectFile(tc.targetFile!)}
-                          className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-mono text-[10px] shrink-0"
-                        >
-                          <FileCode className="w-3 h-3" />
-                          <span>{tc.targetFile}</span>
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Restore Snapshot Button */}
-              {msg.snapshotFiles && msg.toolCalls && msg.toolCalls.length > 0 && (
-                <div className="mt-2 flex justify-end">
-                  <button
-                    onClick={() => onRestoreSnapshot(msg.snapshotFiles!)}
-                    className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-amber-300 transition"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Ripristina versione precedente</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {messages.map((msg) => (
+          <MessageRow
+            key={msg.id}
+            {...msg}
+            onSelectFile={onSelectFile}
+            onRestoreSnapshot={onRestoreSnapshot}
+          />
+        ))}
 
         {isRunning && (
           <div className="flex items-center gap-2 text-xs text-indigo-300 bg-indigo-950/40 border border-indigo-500/30 rounded-xl p-3">
@@ -871,4 +909,4 @@ export const AgentStudioPanel: React.FC<AgentStudioPanelProps> = ({
       </form>
     </div>
   );
-};
+});
