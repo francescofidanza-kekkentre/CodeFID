@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AgentConfig,
   AgentId,
@@ -38,6 +38,7 @@ import { GuidedSetupModal, GuidedStep } from './components/GuidedSetupModal';
 import { VsCodeActivityBar } from './components/VsCodeActivityBar';
 import { VsCodeStatusBar } from './components/VsCodeStatusBar';
 import { VsCodeTerminalPanel } from './components/VsCodeTerminalPanel';
+import { useStableCallback } from './utils/useStableCallback';
 
 const STORAGE_KEYS = {
   PROJECTS: 'codefid_projects_v1',
@@ -59,6 +60,37 @@ function serializeMessagesForStorage(msgs: AgentMessage[]): AgentMessage[] {
 }
 
 const PERSIST_DEBOUNCE_MS = 400;
+
+// Shared empty references, so memoized panels do not re-render for a new [] each time
+const NO_MESSAGES: AgentMessage[] = [];
+const NO_FILES: ProjectFile[] = [];
+
+function readStoredActiveId(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.ACTIVE_ID);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Applies only the files still pending confirmation on top of the current ones, so manual
+ * edits made to other files after the agent run are kept.
+ */
+function mergePendingFiles(
+  currentFiles: ProjectFile[],
+  pending: PendingAgentChanges
+): ProjectFile[] {
+  const merged = [...currentFiles];
+  for (const { path } of pending.files) {
+    const updated = pending.updatedFiles.find((f) => f.path === path);
+    if (!updated) continue;
+    const idx = merged.findIndex((f) => f.path === path);
+    if (idx >= 0) merged[idx] = updated;
+    else merged.push(updated);
+  }
+  return merged;
+}
 
 function persistProjectsToStorage(projectList: PwaProject[]) {
   try {
@@ -114,7 +146,7 @@ export function App() {
         try {
           localStorage.removeItem(STORAGE_KEYS.CHAT_MESSAGES);
         } catch {}
-        const storedActiveId = localStorage.getItem(STORAGE_KEYS.ACTIVE_ID) || list[0].id;
+        const storedActiveId = readStoredActiveId() || list[0].id;
         return list.map((p, idx) =>
           p.id === storedActiveId || (idx === 0 && !list.some((x) => x.id === storedActiveId))
             ? { ...p, chatHistory: serializeMessagesForStorage(legacyChat) }
@@ -126,7 +158,7 @@ export function App() {
   });
 
   const [activeProjectId, setActiveProjectId] = useState<string>(() => {
-    return localStorage.getItem(STORAGE_KEYS.ACTIVE_ID) || 'empty-workspace';
+    return readStoredActiveId() || 'empty-workspace';
   });
 
   const activeProject = useMemo(
@@ -214,7 +246,7 @@ export function App() {
   const [isAgentRunning, setIsAgentRunning] = useState(false);
   const agentAbortRef = useRef<AbortController | null>(null);
   const agentRunLockRef = useRef(false);
-  const messages: AgentMessage[] = activeProject.chatHistory ?? [];
+  const messages: AgentMessage[] = activeProject.chatHistory ?? NO_MESSAGES;
 
   const setMessagesForProject = (
     projectId: string,
@@ -383,9 +415,16 @@ export function App() {
   }, []);
 
   // Audit current PWA project
+  // (only these files are read by the audit: editing any other file does not repeat it)
+  const contentOf = (path: string) => activeProject.files.find((f) => f.path === path)?.content;
   const pwaAudit = useMemo(
     () => auditPwaProject(activeProject.files),
-    [activeProject.files]
+    [
+      contentOf('index.html'),
+      contentOf('manifest.json'),
+      contentOf('sw.js'),
+      contentOf('app.js')
+    ]
   );
 
   // Project file mutation helpers
@@ -466,7 +505,7 @@ export function App() {
   };
 
   // Send Prompt to Active AI Agent
-  const handleSendAgentPrompt = async (prompt: string) => {
+  const sendAgentPrompt = async (prompt: string, runConfig: AgentConfig) => {
     const trimmedPrompt = prompt.trim();
     if (!trimmedPrompt || agentRunLockRef.current) return;
     agentRunLockRef.current = true;
@@ -478,12 +517,14 @@ export function App() {
     // so consecutive prompts build on top of pending modifications instead of discarding them.
     const targetProjectId = activeProject.id;
     const snapshot = activeProject.files.map((f) => ({ ...f }));
-    const workingFiles = pendingChanges ? pendingChanges.updatedFiles : activeProject.files;
+    const workingFiles = pendingChanges
+      ? mergePendingFiles(activeProject.files, pendingChanges)
+      : activeProject.files;
     const now = Date.now();
     const userMsg: AgentMessage = {
       id: `user-${now}`,
       role: 'user',
-      agent: agentConfig.activeAgent,
+      agent: runConfig.activeAgent,
       content: trimmedPrompt,
       timestamp: new Date().toLocaleTimeString()
     };
@@ -507,12 +548,12 @@ export function App() {
           {
             id: streamingMsgId,
             role: 'assistant',
-            agent: agentConfig.activeAgent,
+            agent: runConfig.activeAgent,
             agentLabel:
-              agentConfig.activeAgent === 'antigravity'
-                ? `Antigravity (${agentConfig.antigravityModel})`
-                : agentConfig.activeAgent === 'claude'
-                ? `Claude (${agentConfig.claudeModel})`
+              runConfig.activeAgent === 'antigravity'
+                ? `Antigravity (${runConfig.antigravityModel})`
+                : runConfig.activeAgent === 'claude'
+                ? `Claude (${runConfig.claudeModel})`
                 : 'Swarm (Antigravity + Claude)',
             content: partialText,
             timestamp: new Date().toLocaleTimeString()
@@ -524,7 +565,7 @@ export function App() {
     try {
       const result = await runAgentTask({
         prompt: trimmedPrompt,
-        agentConfig,
+        agentConfig: runConfig,
         files: workingFiles,
         manifestConfig: activeProject.manifestConfig,
         firebaseConfig,
@@ -570,7 +611,7 @@ export function App() {
       const finalMsg: AgentMessage = {
         id: streamingMsgId,
         role: 'assistant',
-        agent: agentConfig.activeAgent,
+        agent: runConfig.activeAgent,
         agentLabel: result.agentLabel,
         content: result.replyText,
         timestamp: new Date().toLocaleTimeString(),
@@ -591,7 +632,7 @@ export function App() {
       const errMsg: AgentMessage = {
         id: streamingMsgId,
         role: 'assistant',
-        agent: agentConfig.activeAgent,
+        agent: runConfig.activeAgent,
         agentLabel: cancelled ? 'Interrotto' : 'Errore Agente',
         content: cancelled
           ? `${partialText ? `${partialText}\n\n` : ''}⏹ Generazione interrotta. Nessun file è stato modificato.`
@@ -611,13 +652,15 @@ export function App() {
     }
   };
 
+  const handleSendAgentPrompt = (prompt: string) => sendAgentPrompt(prompt, agentConfig);
+
   const handleStopAgent = () => {
     agentAbortRef.current?.abort();
   };
 
   const handleAcceptPendingChanges = () => {
     if (!pendingChanges) return;
-    updateActiveProjectFiles(pendingChanges.updatedFiles);
+    updateActiveProjectFiles(mergePendingFiles(activeProject.files, pendingChanges));
     setPendingChanges(null);
     setMessages((prev) =>
       prev.map((m) =>
@@ -743,8 +786,9 @@ export function App() {
     file: ProjectFile
   ) => {
     setAgentConfig((prev) => ({ ...prev, activeAgent: agent }));
-    handleSendAgentPrompt(
-      `Analizza e migliora il file ${file.path} per ottimizzare l'esperienza PWA su tablet.`
+    void sendAgentPrompt(
+      `Analizza e migliora il file ${file.path} per ottimizzare l'esperienza PWA su tablet.`,
+      { ...agentConfig, activeAgent: agent }
     );
   };
 
@@ -766,13 +810,18 @@ export function App() {
     setGuidedSetupOpen(true);
   };
 
+  // Files edited while the upload was running keep their "modified" flag: only the
+  // contents that were actually sent (the ones captured by this closure) are marked clean.
   const handleMarkProjectSynced = () => {
+    const syncedContents = new Map(activeProject.files.map((f) => [f.path, f.content]));
     setProjects((prev) =>
       prev.map((p) =>
         p.id === activeProject.id
           ? {
               ...p,
-              files: p.files.map((f) => ({ ...f, modified: false })),
+              files: p.files.map((f) =>
+                syncedContents.get(f.path) === f.content ? { ...f, modified: false } : f
+              ),
               updatedAt: new Date().toISOString()
             }
           : p
@@ -790,13 +839,18 @@ export function App() {
   };
 
   const handleReplaceProjectFiles = (files: ProjectFile[], notice?: string) => {
-    const cleanFiles = files.map((f) => ({ ...f, modified: false }));
+    // Locally generated files (Firebase Hosting) are not on the remote yet: keep their flags
+    const isLocalGeneration = Boolean(notice?.startsWith('Aggiunti'));
+    const cleanFiles = isLocalGeneration
+      ? files
+      : files.map((f) => ({ ...f, modified: false }));
+    const isReusableEmptyProject = (p: PwaProject) =>
+      p.files.length === 0 && (p.id === 'empty-workspace' || p.id.startsWith('empty-'));
     const isGitHubCloneOfDifferentRepo =
       Boolean(notice?.startsWith('Importati')) &&
       Boolean(githubConfig.selectedRepo) &&
       activeProject.name !== githubConfig.selectedRepo &&
-      activeProject.id !== 'empty-workspace' &&
-      !activeProject.id.startsWith('empty-');
+      !isReusableEmptyProject(activeProject);
 
     if (isGitHubCloneOfDifferentRepo) {
       agentAbortRef.current?.abort();
@@ -828,8 +882,7 @@ export function App() {
                   : p.name,
               files: cleanFiles,
               chatHistory:
-                notice?.startsWith('Importati') &&
-                (p.id === 'empty-workspace' || p.id.startsWith('empty-'))
+                notice?.startsWith('Importati') && isReusableEmptyProject(p)
                   ? []
                   : p.chatHistory,
               updatedAt: new Date().toISOString()
@@ -978,8 +1031,32 @@ export function App() {
     }
   };
 
-  const handleChangeAgent = (agent: AgentId) =>
-    setAgentConfig((prev) => ({ ...prev, activeAgent: agent }));
+  const handleChangeAgent = useCallback(
+    (agent: AgentId) => setAgentConfig((prev) => ({ ...prev, activeAgent: agent })),
+    []
+  );
+
+  // Stable callbacks for the memoized panels: typing does not re-render the chat and
+  // streaming does not re-render the editor. Use them only for handlers fired directly by
+  // user events: modals that call back after an await must keep the closure of their request.
+  const onUpdateFileContent = useStableCallback(handleUpdateFileContent);
+  const onCreateFile = useStableCallback(handleCreateFile);
+  const onAskAgentAboutFile = useStableCallback(handleAskAgentAboutFile);
+  const onSendPrompt = useStableCallback(handleSendAgentPrompt);
+  const onStopAgent = useStableCallback(handleStopAgent);
+  const onRunBridgeCommand = useStableCallback(handleRunBridgeCommand);
+  const onRestoreSnapshot = useStableCallback(updateActiveProjectFiles);
+  const onOpenAgentSettings = useStableCallback(() => openIntegrations('agents'));
+  const onOpenAgentSetup = useStableCallback(() => openGuidedSetup('agent'));
+  const onAcceptPendingChanges = useStableCallback(handleAcceptPendingChanges);
+  const onRejectPendingChanges = useStableCallback(handleRejectPendingChanges);
+  const onAcceptSingleFile = useStableCallback(handleAcceptSingleFile);
+  const onRejectSingleFile = useStableCallback(handleRejectSingleFile);
+  const onClearChat = useStableCallback(handleClearChat);
+  const onSelectFileInAgentPreview = useCallback((path: string) => {
+    setActiveFilePath(path);
+    setLayoutMode('code-agent');
+  }, []);
 
   // Panels shared by several layouts (only one layout is rendered at a time)
   const editorPanel = (
@@ -987,9 +1064,9 @@ export function App() {
       files={activeProject.files}
       activeFilePath={activeFilePath}
       onSelectFile={setActiveFilePath}
-      onUpdateFileContent={handleUpdateFileContent}
-      onCreateFile={handleCreateFile}
-      onAskAgentAboutFile={handleAskAgentAboutFile}
+      onUpdateFileContent={onUpdateFileContent}
+      onCreateFile={onCreateFile}
+      onAskAgentAboutFile={onAskAgentAboutFile}
       agentModifiedFiles={agentModifiedFiles}
       pendingFileChange={
         pendingChanges?.files.find((f) => f.path === activeFile?.path) || null
@@ -997,27 +1074,27 @@ export function App() {
     />
   );
 
-  const agentPanel = (
+  const renderAgentPanel = (onSelectFile: (path: string) => void) => (
     <AgentStudioPanel
       messages={messages}
       agentConfig={agentConfig}
       isRunning={isAgentRunning}
-      activeProjectFiles={activeProject.files}
+      activeProjectFiles={pendingChanges ? activeProject.files : NO_FILES}
       onChangeAgent={handleChangeAgent}
       onUpdateAgentConfig={setAgentConfig}
-      onSendPrompt={handleSendAgentPrompt}
-      onStopAgent={handleStopAgent}
-      onRunBridgeCommand={handleRunBridgeCommand}
-      onSelectFile={(path) => setActiveFilePath(path)}
-      onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
-      onOpenSettings={() => openIntegrations('agents')}
-      onOpenGuidedSetup={() => openGuidedSetup('agent')}
+      onSendPrompt={onSendPrompt}
+      onStopAgent={onStopAgent}
+      onRunBridgeCommand={onRunBridgeCommand}
+      onSelectFile={onSelectFile}
+      onRestoreSnapshot={onRestoreSnapshot}
+      onOpenSettings={onOpenAgentSettings}
+      onOpenGuidedSetup={onOpenAgentSetup}
       pendingChanges={pendingChanges}
-      onAcceptPendingChanges={handleAcceptPendingChanges}
-      onRejectPendingChanges={handleRejectPendingChanges}
-      onAcceptSingleFile={handleAcceptSingleFile}
-      onRejectSingleFile={handleRejectSingleFile}
-      onClearChat={handleClearChat}
+      onAcceptPendingChanges={onAcceptPendingChanges}
+      onRejectPendingChanges={onRejectPendingChanges}
+      onAcceptSingleFile={onAcceptSingleFile}
+      onRejectSingleFile={onRejectSingleFile}
+      onClearChat={onClearChat}
     />
   );
 
@@ -1141,7 +1218,7 @@ export function App() {
 
             {/* Agente (Agent Studio) */}
             <div className="lg:col-span-5 h-1/2 lg:h-full min-h-0 overflow-hidden">
-              {agentPanel}
+              {renderAgentPanel(setActiveFilePath)}
             </div>
           </div>
         )}
@@ -1149,7 +1226,7 @@ export function App() {
         {layoutMode === 'split-3' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 h-full overflow-hidden">
             <div className="md:col-span-1 lg:col-span-4 xl:col-span-3 h-full min-h-0 overflow-hidden border-b md:border-b-0 border-slate-800/80">
-              {agentPanel}
+              {renderAgentPanel(setActiveFilePath)}
             </div>
 
             <div className="md:col-span-1 lg:col-span-4 xl:col-span-5 h-full min-h-0 overflow-hidden border-b lg:border-b-0 border-slate-800/80">
@@ -1176,26 +1253,7 @@ export function App() {
         {layoutMode === 'agent-preview' && (
           <div className="grid grid-cols-1 md:grid-cols-12 h-full overflow-hidden">
             <div className="md:col-span-5 h-full min-h-0 overflow-hidden">
-              <AgentStudioPanel
-                messages={messages}
-                agentConfig={agentConfig}
-                isRunning={isAgentRunning}
-                onChangeAgent={handleChangeAgent}
-                onUpdateAgentConfig={setAgentConfig}
-                onSendPrompt={handleSendAgentPrompt}
-                onRunBridgeCommand={handleRunBridgeCommand}
-                onSelectFile={(path) => {
-                  setActiveFilePath(path);
-                  setLayoutMode('code-agent');
-                }}
-                onRestoreSnapshot={(files) => updateActiveProjectFiles(files)}
-                onOpenSettings={() => openIntegrations('agents')}
-                onOpenGuidedSetup={() => openGuidedSetup('agent')}
-                pendingChanges={pendingChanges}
-                onAcceptPendingChanges={handleAcceptPendingChanges}
-                onRejectPendingChanges={handleRejectPendingChanges}
-                onClearChat={handleClearChat}
-              />
+              {renderAgentPanel(onSelectFileInAgentPreview)}
             </div>
             <div className="md:col-span-7 h-full min-h-0 overflow-hidden">
               {previewPanel}

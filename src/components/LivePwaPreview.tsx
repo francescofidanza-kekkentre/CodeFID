@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DownloadCloud,
   Laptop,
@@ -26,10 +26,10 @@ interface ConsoleEntry {
   time: string;
 }
 
-export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
+export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview({
   files,
   manifestConfig
-}) => {
+}) {
   const [device, setDevice] = useState<DeviceFrame>('ipad-pro');
   const [landscape, setLandscape] = useState(true);
   const [simulateOffline, setSimulateOffline] = useState(false);
@@ -366,4 +366,4 @@ export const LivePwaPreview: React.FC<LivePwaPreviewProps> = ({
       )}
     </div>
   );
-};
+});
