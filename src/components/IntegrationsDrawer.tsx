@@ -37,6 +37,7 @@ import {
 } from '../services/firebaseService';
 import {
   CLAUDE_MODELS,
+  DEFAULT_OPENAI_MODEL,
   DEFAULT_ANTIGRAVITY_MODELS,
   fetchAvailableClaudeModels,
   fetchAvailableGeminiModels,
@@ -129,7 +130,7 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
   const effectiveOpenAIModels = openaiModels.some((m) => m.id === agentConfig.openaiModel)
     ? openaiModels
     : [
-        { id: agentConfig.openaiModel || 'codex-mini-latest', label: agentConfig.openaiModel || 'codex-mini-latest' },
+        { id: agentConfig.openaiModel || DEFAULT_OPENAI_MODEL, label: agentConfig.openaiModel || DEFAULT_OPENAI_MODEL },
         ...openaiModels
       ];
 
@@ -139,10 +140,10 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
       : agentConfig.activeAgent === 'claude'
       ? modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels)
       : agentConfig.activeAgent === 'openai'
-      ? modelSupportsThinking(agentConfig.openaiModel || 'codex-mini-latest', effectiveOpenAIModels)
+      ? modelSupportsThinking(agentConfig.openaiModel || DEFAULT_OPENAI_MODEL, effectiveOpenAIModels)
       : modelSupportsThinking(agentConfig.antigravityModel, effectiveGeminiModels) ||
         modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels) ||
-        modelSupportsThinking(agentConfig.openaiModel || 'codex-mini-latest', effectiveOpenAIModels);
+        modelSupportsThinking(agentConfig.openaiModel || DEFAULT_OPENAI_MODEL, effectiveOpenAIModels);
 
   // GitHub handlers
   const handleConnectGitHub = async () => {
@@ -803,12 +804,12 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                 </div>
               </div>
 
-              {/* OpenAI ChatGPT / Codex Config */}
+              {/* OpenAI ChatGPT Config */}
               <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-emerald-400" />
                   <span className="font-bold text-sm text-white">
-                    OpenAI ChatGPT / Codex Agent
+                    ChatGPT Agent (OpenAI)
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -828,13 +829,16 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                       placeholder="sk-proj-... (lascia vuoto per motore integrato)"
                       className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
                     />
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      L&apos;abbonamento ChatGPT non include l&apos;API: serve una chiave OpenAI con credito attivo.
+                    </p>
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">
-                      Modello ChatGPT / Codex
+                      Modello ChatGPT
                     </label>
                     <select
-                      value={agentConfig.openaiModel || 'codex-mini-latest'}
+                      value={agentConfig.openaiModel || DEFAULT_OPENAI_MODEL}
                       onChange={(e) =>
                         onUpdateAgentConfig({
                           ...agentConfig,

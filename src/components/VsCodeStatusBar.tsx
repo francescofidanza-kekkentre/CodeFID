@@ -91,7 +91,7 @@ export const VsCodeStatusBar: React.FC<VsCodeStatusBarProps> = ({
           title="Configura Agente IA e Bridge"
         >
           <Bot className="w-3.5 h-3.5" />
-          <span className="uppercase">{activeAgent}</span>
+          <span className="uppercase">{activeAgent === 'openai' ? 'ChatGPT' : activeAgent}</span>
           {bridgeConnected && (
             <span className="hidden sm:inline opacity-90">• Bridge</span>
           )}

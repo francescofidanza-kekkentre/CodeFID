@@ -28,6 +28,7 @@ import {
 } from '../types/ide';
 import {
   CLAUDE_MODELS,
+  DEFAULT_OPENAI_MODEL,
   DEFAULT_ANTIGRAVITY_MODELS,
   fetchAvailableClaudeModels,
   fetchAvailableGeminiModels,
@@ -308,9 +309,9 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
           return prev;
         }
         const preferred =
-          models.find((m) => m.id.includes('codex')) ||
-          models.find((m) => m.id.startsWith('gpt-5')) ||
-          models.find((m) => m.id.startsWith('o4')) ||
+          models.find((m) => m.id === DEFAULT_OPENAI_MODEL) ||
+          models.find((m) => /^gpt-[\d.]+-sol$/.test(m.id)) ||
+          models.find((m) => m.id.startsWith('gpt-')) ||
           models[0];
         return { ...prev, openaiModel: preferred.id };
       });
@@ -335,14 +336,14 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
   const effectiveOpenAIModels = openaiModels.some((m) => m.id === agentConfig.openaiModel)
     ? openaiModels
     : [
-        { id: agentConfig.openaiModel || 'codex-mini-latest', label: agentConfig.openaiModel || 'codex-mini-latest' },
+        { id: agentConfig.openaiModel || DEFAULT_OPENAI_MODEL, label: agentConfig.openaiModel || DEFAULT_OPENAI_MODEL },
         ...openaiModels
       ];
 
   const geminiSupportsThinking = modelSupportsThinking(agentConfig.antigravityModel, effectiveGeminiModels);
   const claudeSupportsThinking = modelSupportsThinking(agentConfig.claudeModel, effectiveClaudeModels);
   const openaiSupportsThinking = modelSupportsThinking(
-    agentConfig.openaiModel || 'codex-mini-latest',
+    agentConfig.openaiModel || DEFAULT_OPENAI_MODEL,
     effectiveOpenAIModels
   );
   const activeSupportsThinking =
@@ -368,7 +369,7 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
       : agentConfig.activeAgent === 'openai'
       ? effectiveOpenAIModels.find((m) => m.id === agentConfig.openaiModel)?.label ||
         agentConfig.openaiModel ||
-        'codex-mini-latest'
+        DEFAULT_OPENAI_MODEL
       : 'Swarm (Multi-Agent)';
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -462,10 +463,10 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
           >
             <div className="flex items-center gap-1.5 font-semibold text-xs">
               <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="truncate">Codex</span>
+              <span className="truncate">ChatGPT</span>
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-              ChatGPT OpenAI
+              OpenAI & Codice
             </p>
           </button>
 
@@ -563,8 +564,8 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
             (agentConfig.activeAgent === 'swarm' && Boolean((agentConfig.openaiApiKey || '').trim()))) && (
             <div className="flex items-center gap-1 flex-1 min-w-[140px]">
               <select
-                aria-label="Modello ChatGPT / Codex OpenAI"
-                value={agentConfig.openaiModel || 'codex-mini-latest'}
+                aria-label="Modello ChatGPT / OpenAI"
+                value={agentConfig.openaiModel || DEFAULT_OPENAI_MODEL}
                 onChange={(e) =>
                   onUpdateAgentConfig({
                     ...agentConfig,
@@ -668,8 +669,8 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
             <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
             <span>
               {agentConfig.activeAgent === 'swarm'
-                ? 'Swarm (Antigravity + Claude) sta progettando e aggiornando i file PWA...'
-                : `${agentConfig.activeAgent.toUpperCase()} sta modificando il codice...`}
+                ? 'Swarm sta progettando e aggiornando i file PWA...'
+                : `${agentConfig.activeAgent === 'openai' ? 'CHATGPT' : agentConfig.activeAgent.toUpperCase()} sta modificando il codice...`}
             </span>
           </div>
         )}
@@ -881,7 +882,7 @@ export const AgentStudioPanel = React.memo(function AgentStudioPanel({
                 messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
               }, 200);
             }}
-            placeholder="Chiedi a Claude/Antigravity (o usa !cmd per Bridge CLI)..."
+            placeholder="Chiedi a Claude/Antigravity/ChatGPT (o usa !cmd per Bridge CLI)..."
             className="w-full bg-[#252526] text-[#cccccc] text-xs lg:text-[13px] rounded pl-3 pr-9 py-2.5 min-h-[42px] border border-[#3c3c3c] focus:outline-none focus:border-[#007acc]"
           />
           <Terminal className="w-3.5 h-3.5 text-[#858585] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />

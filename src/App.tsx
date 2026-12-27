@@ -17,7 +17,12 @@ import {
   generateManifestJson,
   generateServiceWorkerJs
 } from './services/pwaPreview';
-import { AgentCancelledError, runAgentTask } from './services/agentEngine';
+import {
+  AgentCancelledError,
+  DEFAULT_OPENAI_MODEL,
+  RETIRED_OPENAI_MODELS,
+  runAgentTask
+} from './services/agentEngine';
 import {
   computeLineDiffStats,
   bridgeAuthHeaders,
@@ -207,7 +212,7 @@ export function App() {
       geminiApiKey: '',
       antigravityModel: 'gemini-4-hydrogen',
       openaiApiKey: '',
-      openaiModel: 'codex-mini-latest',
+      openaiModel: DEFAULT_OPENAI_MODEL,
       agentLevel: 'medium',
       bridgeUrl: 'http://localhost:8787',
       bridgeToken: '',
@@ -220,8 +225,8 @@ export function App() {
     if (typeof loaded.openaiApiKey !== 'string') {
       loaded.openaiApiKey = '';
     }
-    if (!loaded.openaiModel) {
-      loaded.openaiModel = 'codex-mini-latest';
+    if (!loaded.openaiModel || RETIRED_OPENAI_MODELS.has(loaded.openaiModel)) {
+      loaded.openaiModel = DEFAULT_OPENAI_MODEL;
     }
     if (!loaded.agentLevel) {
       loaded.agentLevel = 'medium';
@@ -621,7 +626,9 @@ export function App() {
                 ? `Antigravity (${runConfig.antigravityModel})`
                 : runConfig.activeAgent === 'claude'
                 ? `Claude (${runConfig.claudeModel})`
-                : 'Swarm (Antigravity + Claude)',
+                : runConfig.activeAgent === 'openai'
+                ? `ChatGPT (${runConfig.openaiModel})`
+                : 'Swarm',
             content: partialText,
             timestamp: new Date().toLocaleTimeString()
           }
@@ -853,7 +860,7 @@ export function App() {
   };
 
   const handleAskAgentAboutFile = (
-    agent: 'claude' | 'antigravity',
+    agent: 'claude' | 'antigravity' | 'openai',
     file: ProjectFile
   ) => {
     setAgentConfig((prev) => ({ ...prev, activeAgent: agent }));
