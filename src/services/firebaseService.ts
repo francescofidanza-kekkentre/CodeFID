@@ -1,3 +1,4 @@
+import { detectFileLanguage } from '../utils/fileHelpers';
 import { FirebaseConfig, ProjectFile, PwaProject } from '../types/ide';
 
 export async function saveProjectToFirestore(
@@ -68,9 +69,23 @@ export async function loadProjectFromFirestore(
   const data = await res.json();
   const filesJson = data?.fields?.filesJson?.stringValue;
   if (!filesJson) return null;
+  const invalidFiles = 'Elenco dei file del progetto Firestore non valido.';
+  let files: unknown;
+  try {
+    files = JSON.parse(filesJson);
+  } catch {
+    throw new Error(invalidFiles);
+  }
+  if (!Array.isArray(files)) throw new Error(invalidFiles);
+  for (const file of files) {
+    if (typeof file?.path !== 'string' || typeof file.content !== 'string') {
+      throw new Error(invalidFiles);
+    }
+    file.language ??= detectFileLanguage(file.path);
+  }
 
   return {
-    files: JSON.parse(filesJson),
+    files,
     name: data?.fields?.name?.stringValue
   };
 }
