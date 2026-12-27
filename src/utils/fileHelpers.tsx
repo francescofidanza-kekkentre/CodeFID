@@ -41,6 +41,18 @@ export function renderFileIcon(path: string): React.ReactNode {
   return <FileText className="w-3.5 h-3.5 text-[#519aba] shrink-0" />;
 }
 
+/**
+ * True when the IDE is open over HTTPS and the bridge URL is plain HTTP on another device:
+ * the browser may block the requests (localhost is excluded).
+ */
+export function isBridgeUrlBlockedByHttps(bridgeUrl: string): boolean {
+  return (
+    window.location.protocol === 'https:' &&
+    /^http:\/\//i.test(bridgeUrl.trim()) &&
+    !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(bridgeUrl.trim())
+  );
+}
+
 /** Authorization header expected by the CLI Bridge (none until a token is configured). */
 export function bridgeAuthHeaders(token?: string): Record<string, string> {
   const trimmed = (token || '').trim();

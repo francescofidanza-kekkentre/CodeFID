@@ -45,6 +45,7 @@ import {
   modelSupportsThinking,
   OPENAI_MODELS
 } from '../services/agentEngine';
+import { isBridgeUrlBlockedByHttps } from '../utils/fileHelpers';
 
 interface IntegrationsDrawerProps {
   isOpen: boolean;
@@ -962,6 +963,12 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                   placeholder="Token mostrato all'avvio di npm run bridge"
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
                 />
+
+                {isBridgeUrlBlockedByHttps(agentConfig.bridgeUrl) && (
+                  <p className="text-[11px] text-amber-300">
+                    L&apos;IDE è aperto in HTTPS e il browser può bloccare un bridge in <code>http://</code>. Avvialo con <code>npm run bridge:https</code> e inserisci l&apos;indirizzo <code>https://</code> che mostra.
+                  </p>
+                )}
 
                 <p className="text-[11px] text-slate-400">
                   Avvia il bridge con <code>npm run bridge</code> e copia qui il token che mostra, per eseguire comandi terminali reali dal tablet (prefissa con <code>!comando</code> nella chat Agenti, es. <code>!git status</code>).

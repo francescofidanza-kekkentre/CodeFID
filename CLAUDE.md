@@ -9,6 +9,7 @@ con agenti AI (Claude, Antigravity), GitHub e Firebase. Panoramica utente in `RE
 - `npm run dev` — Vite su `0.0.0.0:5173` (raggiungibile dal tablet in LAN).
 - `npm run bridge` — `server/bridge.mjs`, bridge HTTP locale su porta 8787
   (`CODEFID_BRIDGE_PORT`) verso le CLI `claude`, `agy`, `git`, `firebase`.
+  `npm run bridge:https` lo pubblica in HTTPS con Tailscale Serve (serve dal sito pubblicato).
   Richiede il token mostrato all'avvio (`~/.codefid/bridge-token` o `CODEFID_BRIDGE_TOKEN`).
 - `npm run build` — `tsc -b && vite build`. **Non ci sono test né linter**: la build
   è il controllo minimo obbligatorio dopo ogni modifica.
