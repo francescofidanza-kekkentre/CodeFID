@@ -431,17 +431,28 @@ function applySearchReplaceEdits(
       failed++;
       continue;
     }
-    let idx = content.indexOf(edit.search);
+    const idx = content.indexOf(edit.search);
     if (idx < 0) {
       // Fallback: normalize CRLF -> LF on both sides
       const normContent = content.replace(/\r\n/g, '\n');
       const normSearch = edit.search.replace(/\r\n/g, '\n');
       const normIdx = normContent.indexOf(normSearch);
       if (normIdx >= 0) {
-        content =
-          normContent.slice(0, normIdx) +
-          edit.replace.replace(/\r\n/g, '\n') +
-          normContent.slice(normIdx + normSearch.length);
+        // Map both normalized offsets back to the original UTF-16 indices.
+        let offset = 0;
+        let normalized = 0;
+        const advanceTo = (target: number) => {
+          while (normalized < target) {
+            offset += content.startsWith('\r\n', offset) ? 2 : 1;
+            normalized++;
+          }
+          return offset;
+        };
+        const start = advanceTo(normIdx);
+        const end = advanceTo(normIdx + normSearch.length);
+        const eol = content.slice(start, end).match(/\r?\n/)?.[0] ?? '\n';
+        const replacement = edit.replace.replace(/\r?\n/g, eol);
+        content = content.slice(0, start) + replacement + content.slice(end);
         applied++;
         continue;
       }
@@ -769,6 +780,7 @@ async function readSseStream(
   onEvent: (payload: any) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) throw new AgentCancelledError();
   if (!res.body) return;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -782,12 +794,13 @@ async function readSseStream(
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       const idle = new Promise<never>((_, reject) => {
         idleTimer = setTimeout(() => {
-          reader.cancel().catch(() => undefined);
           reject(
             new Error(
               `Lo stream dell'agente si è interrotto (nessun dato per ${STREAM_IDLE_TIMEOUT_MS / 1000}s). Riprova.`
             )
           );
+          // Settle the race before cancel() can resolve read() with done: true.
+          reader.cancel().catch(() => undefined);
         }, STREAM_IDLE_TIMEOUT_MS);
       });
 
@@ -1016,13 +1029,14 @@ async function callClaudeApi(
   const levelName = getLevelDisplayName(config.agentLevel);
   const claudeBudget = getClaudeThinkingBudget(config.agentLevel);
   const turns = buildConversationTurns(history, prompt);
+  const systemPrompt = buildSystemPrompt('claude', files, options.activeFilePath);
 
   const buildRequestInit = (withThinking: boolean): RequestInit => {
     const bodyObj: Record<string, any> = {
       model,
       max_tokens: 16384,
       stream: true,
-      system: buildSystemPrompt('claude', files, options.activeFilePath),
+      system: systemPrompt,
       messages: turns
     };
     if (withThinking) {
@@ -1109,6 +1123,7 @@ async function callGeminiAntigravityApi(
     )
   ];
   const turns = buildConversationTurns(history, prompt);
+  const systemPrompt = buildSystemPrompt(agentMode, files, options.activeFilePath);
 
   const buildRequestBody = (withThinking: boolean) => {
     const generationConfig: Record<string, any> = {
@@ -1121,7 +1136,7 @@ async function callGeminiAntigravityApi(
     }
     return JSON.stringify({
       systemInstruction: {
-        parts: [{ text: buildSystemPrompt(agentMode, files, options.activeFilePath) }]
+        parts: [{ text: systemPrompt }]
       },
       contents: turns.map((t) => ({
         role: t.role === 'assistant' ? 'model' : 'user',
