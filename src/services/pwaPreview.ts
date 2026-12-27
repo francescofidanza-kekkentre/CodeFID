@@ -1,5 +1,82 @@
 import { ProjectFile, PwaAuditItem, PwaManifestConfig } from '../types/ide';
 
+/**
+ * The preview runs in an isolated origin, so project code cannot read the IDE storage (API keys,
+ * tokens). There the browser blocks storage, cookies and service workers with an exception:
+ * these in-memory stand-ins, valid until the preview reloads, keep ordinary PWAs running.
+ */
+const ISOLATED_PREVIEW_SHIM = `<script>
+(function() {
+  function define(target, name, descriptor) {
+    try { Object.defineProperty(target, name, Object.assign({ configurable: true }, descriptor)); } catch (e) {}
+  }
+  function createStorage() {
+    var data = new Map();
+    var api = {
+      getItem: function(k) { k = String(k); return data.has(k) ? data.get(k) : null; },
+      setItem: function(k, v) { data.set(String(k), String(v)); },
+      removeItem: function(k) { data.delete(String(k)); },
+      clear: function() { data.clear(); },
+      key: function(i) { var k = Array.from(data.keys())[i]; return k === undefined ? null : k; }
+    };
+    return new Proxy(api, {
+      get: function(t, k) {
+        if (k === 'length') return data.size;
+        if (typeof k === 'symbol' || k in t) return t[k];
+        return data.has(k) ? data.get(k) : undefined;
+      },
+      set: function(t, k, v) { data.set(String(k), String(v)); return true; },
+      deleteProperty: function(t, k) { data.delete(String(k)); return true; },
+      has: function(t, k) { return k in t || data.has(String(k)); },
+      ownKeys: function() { return Array.from(data.keys()); },
+      getOwnPropertyDescriptor: function(t, k) {
+        return data.has(k) ? { value: data.get(k), writable: true, enumerable: true, configurable: true } : undefined;
+      }
+    });
+  }
+  define(window, 'localStorage', { value: createStorage() });
+  define(window, 'sessionStorage', { value: createStorage() });
+
+  var cookies = new Map();
+  define(document, 'cookie', {
+    get: function() {
+      return Array.from(cookies, function(c) { return c[0] + '=' + c[1]; }).join('; ');
+    },
+    set: function(text) {
+      var parts = String(text).split(';');
+      var eq = parts[0].indexOf('=');
+      var name = parts[0].slice(0, Math.max(eq, 0)).trim();
+      var expired = parts.slice(1).some(function(p) {
+        var m = /^\\s*(max-age|expires)\\s*=\\s*(.*)$/i.exec(p);
+        if (!m) return false;
+        return m[1].toLowerCase() === 'max-age' ? Number(m[2]) <= 0 : Date.parse(m[2]) <= Date.now();
+      });
+      if (expired) cookies.delete(name);
+      else cookies.set(name, parts[0].slice(eq + 1).trim());
+    }
+  });
+
+  var swTarget = new EventTarget();
+  define(swTarget, 'controller', { value: null });
+  define(swTarget, 'ready', { value: new Promise(function() {}) });
+  swTarget.register = function() {
+    return Promise.reject(new Error('Service Worker non disponibile nell\\'anteprima: funziona nella PWA pubblicata.'));
+  };
+  swTarget.getRegistration = function() { return Promise.resolve(undefined); };
+  swTarget.getRegistrations = function() { return Promise.resolve([]); };
+  define(navigator, 'serviceWorker', { value: swTarget });
+})();
+</script>`;
+
+/**
+ * Inserts the shim before any project script. It goes right after the doctype (which must stay
+ * first, or the page switches to quirks mode): the parser puts it in the head by itself.
+ */
+function injectPreviewShim(html: string): string {
+  const at = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
+  return html.slice(0, at) + ISOLATED_PREVIEW_SHIM + html.slice(at);
+}
+
 export function buildPreviewHtml(files: ProjectFile[], simulateOffline: boolean): string {
   const htmlFile = files.find((f) => f.path === 'index.html')?.content || '<h1>index.html mancante</h1>';
   const cssFile = files.find((f) => f.path === 'styles.css')?.content || '';
@@ -61,7 +138,7 @@ export function buildPreviewHtml(files: ProjectFile[], simulateOffline: boolean)
     compiled = compiled.replace('</body>', () => `<script>\n${jsFile}\n</script>\n</body>`);
   }
 
-  return compiled;
+  return injectPreviewShim(compiled);
 }
 
 export function auditPwaProject(files: ProjectFile[]): { score: number; items: PwaAuditItem[] } {
@@ -169,20 +246,22 @@ export function generateManifestJson(config: PwaManifestConfig): string {
       name: config.name,
       short_name: config.short_name,
       description: config.description,
-      start_url: config.start_url,
+      // '/index.html' was the old default: relative URLs also work when the PWA is published
+      // in a sub-folder (e.g. GitHub Pages project sites)
+      start_url: config.start_url === '/index.html' ? './index.html' : config.start_url,
       display: config.display,
       orientation: config.orientation,
       background_color: config.background_color,
       theme_color: config.theme_color,
       icons: [
         {
-          src: '/icon-192.png',
+          src: './icon-192.png',
           sizes: '192x192',
           type: 'image/png',
           purpose: 'any maskable'
         },
         {
-          src: '/icon-512.png',
+          src: './icon-512.png',
           sizes: '512x512',
           type: 'image/png',
           purpose: 'any maskable'
@@ -207,11 +286,11 @@ export function generateServiceWorkerJs(config: PwaManifestConfig): string {
   return `// Auto-generated by CodeFID PWA Studio (${config.cacheStrategy})
 const CACHE_NAME = '${config.short_name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-cache-v1';
 const PRECACHE_URLS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/manifest.json'
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {

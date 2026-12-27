@@ -41,16 +41,23 @@ export function renderFileIcon(path: string): React.ReactNode {
   return <FileText className="w-3.5 h-3.5 text-[#519aba] shrink-0" />;
 }
 
+/** Authorization header expected by the CLI Bridge (none until a token is configured). */
+export function bridgeAuthHeaders(token?: string): Record<string, string> {
+  const trimmed = (token || '').trim();
+  return trimmed ? { Authorization: `Bearer ${trimmed}` } : {};
+}
+
 /**
  * Executes a shell command via the local/remote CodeFID CLI Bridge.
  */
 export async function execBridgeCommand(
   bridgeUrl: string,
-  command: string
+  command: string,
+  token?: string
 ): Promise<{ ok: boolean; output: string }> {
   const res = await fetch(`${bridgeUrl.replace(/\/$/, '')}/api/exec`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...bridgeAuthHeaders(token) },
     body: JSON.stringify({ command })
   });
   const data = await res.json();

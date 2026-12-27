@@ -37,3 +37,7 @@ npm run dev
 # (Opzionale) Avvia il Bridge CLI locale su porta 8787 per connettere `agy`, `claude` e `git` CLI
 npm run bridge
 ```
+
+Il bridge esegue comandi sul computer, quindi accetta solo richieste con il **token** che mostra all'avvio: incollalo in *API & Bridge* insieme all'URL. Il token resta lo stesso tra un avvio e l'altro (`~/.codefid/bridge-token`); per sceglierlo tu usa la variabile `CODEFID_BRIDGE_TOKEN`. Il traffico è in HTTP: usalo su reti fidate.
+
+L'anteprima live gira isolata dall'IDE: `localStorage`, `sessionStorage` e cookie sono temporanei e si azzerano a ogni ricarica, mentre Service Worker e IndexedDB funzionano solo nella PWA pubblicata.

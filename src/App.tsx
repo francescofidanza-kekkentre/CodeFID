@@ -20,6 +20,7 @@ import {
 import { AgentCancelledError, runAgentTask } from './services/agentEngine';
 import {
   computeLineDiffStats,
+  bridgeAuthHeaders,
   detectFileLanguage,
   execBridgeCommand,
   loadStoredJson,
@@ -125,13 +126,37 @@ function createEmptyProject(): PwaProject {
       background_color: '#0f172a',
       display: 'standalone',
       orientation: 'any',
-      start_url: '/index.html',
+      start_url: './index.html',
       cacheStrategy: 'StaleWhileRevalidate',
       offlineFallback: true
     },
     files: [],
-    chatHistory: []
+    chatHistory: [],
+    githubRepo: '',
+    githubBranch: 'main'
   };
+}
+
+/**
+ * One-time migration: the GitHub destination used to be global. Only projects imported from
+ * GitHub are linked (they are named after their repository; "workspace-" ones are named after
+ * a local file). Ambiguous projects stay unlinked rather than risk a commit in the wrong place.
+ */
+function linkProjectsToGithub(list: PwaProject[]): PwaProject[] {
+  if (list.every((p) => p.githubRepo !== undefined)) return list;
+  const { selectedRepo = '', branch = '' } = loadStoredJson<Partial<GitHubConfig>>(
+    STORAGE_KEYS.GITHUB_CFG,
+    {}
+  );
+  return list.map((p) => {
+    if (p.githubRepo !== undefined) return p;
+    const isImported = !p.id.startsWith('workspace-') && /^[^/\s]+\/[^/\s]+$/.test(p.name);
+    return {
+      ...p,
+      githubRepo: isImported ? p.name : '',
+      githubBranch: (isImported && p.name === selectedRepo && branch) || 'main'
+    };
+  });
 }
 
 export function App() {
@@ -147,14 +172,16 @@ export function App() {
           localStorage.removeItem(STORAGE_KEYS.CHAT_MESSAGES);
         } catch {}
         const storedActiveId = readStoredActiveId() || list[0].id;
-        return list.map((p, idx) =>
-          p.id === storedActiveId || (idx === 0 && !list.some((x) => x.id === storedActiveId))
-            ? { ...p, chatHistory: serializeMessagesForStorage(legacyChat) }
-            : { ...p, chatHistory: [] }
+        return linkProjectsToGithub(
+          list.map((p, idx) =>
+            p.id === storedActiveId || (idx === 0 && !list.some((x) => x.id === storedActiveId))
+              ? { ...p, chatHistory: serializeMessagesForStorage(legacyChat) }
+              : { ...p, chatHistory: [] }
+          )
         );
       }
     }
-    return list;
+    return linkProjectsToGithub(list);
   });
 
   const [activeProjectId, setActiveProjectId] = useState<string>(() => {
@@ -183,6 +210,7 @@ export function App() {
       openaiModel: 'codex-mini-latest',
       agentLevel: 'medium',
       bridgeUrl: 'http://localhost:8787',
+      bridgeToken: '',
       bridgeConnected: false,
       autoApplyChanges: true
     });
@@ -201,8 +229,8 @@ export function App() {
     return loaded;
   });
 
-  // GitHub Config
-  const [githubConfig, setGithubConfig] = useState<GitHubConfig>(() =>
+  // GitHub account (token, user): shared by all projects
+  const [githubAccount, setGithubAccount] = useState<GitHubConfig>(() =>
     loadStoredJson<GitHubConfig>(STORAGE_KEYS.GITHUB_CFG, {
       token: '',
       username: '',
@@ -211,6 +239,41 @@ export function App() {
       connected: false
     })
   );
+
+  // Repository and branch belong to each project, so a commit always goes to the right place.
+  // Components see account + destination of the active project as a single config.
+  const activeRepo = activeProject.githubRepo ?? '';
+  const activeBranch = activeProject.githubBranch ?? 'main';
+  const githubConfig = useMemo<GitHubConfig>(
+    () => ({ ...githubAccount, selectedRepo: activeRepo, branch: activeBranch }),
+    [githubAccount, activeRepo, activeBranch]
+  );
+  // Changes the destination only if it is still `from`: a slow request never overrides a
+  // choice made in the meantime.
+  const moveProjectRepo = (
+    projectId: string,
+    from: { repo: string; branch: string },
+    to: { repo: string; branch: string }
+  ) =>
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId &&
+        (p.githubRepo ?? '') === from.repo &&
+        (p.githubBranch ?? 'main') === from.branch
+          ? { ...p, githubRepo: to.repo, githubBranch: to.branch }
+          : p
+      )
+    );
+  const setGithubConfig = (next: GitHubConfig) => {
+    setGithubAccount(next);
+    if (next.selectedRepo !== activeRepo || next.branch !== activeBranch) {
+      moveProjectRepo(
+        activeProject.id,
+        { repo: activeRepo, branch: activeBranch },
+        { repo: next.selectedRepo, branch: next.branch }
+      );
+    }
+  };
 
   // Firebase Config
   const [firebaseConfig, setFirebaseConfig] = useState<FirebaseConfig>(() =>
@@ -387,8 +450,8 @@ export function App() {
   }, [agentConfig]);
 
   useEffect(() => {
-    saveStoredJson(STORAGE_KEYS.GITHUB_CFG, githubConfig);
-  }, [githubConfig]);
+    saveStoredJson(STORAGE_KEYS.GITHUB_CFG, githubAccount);
+  }, [githubAccount]);
 
   useEffect(() => {
     saveStoredJson(STORAGE_KEYS.FIREBASE_CFG, firebaseConfig);
@@ -397,15 +460,19 @@ export function App() {
   // Auto-detect local CLI bridge on mount
   const checkBridgeHealth = async () => {
     try {
-      const res = await fetch(`${agentConfig.bridgeUrl.replace(/\/$/, '')}/api/health`);
+      const res = await fetch(`${agentConfig.bridgeUrl.replace(/\/$/, '')}/api/health`, {
+        headers: bridgeAuthHeaders(agentConfig.bridgeToken)
+      });
       if (res.ok) {
         const data = await res.json();
         setBridgeToolsStatus(data.tools || null);
         setAgentConfig((prev) => ({ ...prev, bridgeConnected: true }));
       } else {
+        setBridgeToolsStatus(null);
         setAgentConfig((prev) => ({ ...prev, bridgeConnected: false }));
       }
     } catch {
+      setBridgeToolsStatus(null);
       setAgentConfig((prev) => ({ ...prev, bridgeConnected: false }));
     }
   };
@@ -741,7 +808,11 @@ export function App() {
     setIsAgentRunning(true);
 
     try {
-      const data = await execBridgeCommand(agentConfig.bridgeUrl, cmd);
+      const data = await execBridgeCommand(
+        agentConfig.bridgeUrl,
+        cmd,
+        agentConfig.bridgeToken
+      );
       setMessages((prev) => [
         ...prev,
         {
@@ -804,6 +875,14 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  // Destination of the project before the user picks another one in the GitHub panels: importing
+  // a different repository opens a new project, and the current one must keep its own.
+  // It is state, not a ref, so a running import sees the value from when it was started.
+  const [repoBeforePick, setRepoBeforePick] = useState({ projectId: '', repo: '', branch: 'main' });
+  useEffect(() => {
+    setRepoBeforePick({ projectId: activeProject.id, repo: activeRepo, branch: activeBranch });
+  }, [activeProject.id, integrationsOpen, guidedSetupOpen]);
+
   const openGuidedSetup = (step: GuidedStep = 'agent') => {
     setIntegrationsOpen(false);
     setGuidedSetupStep(step);
@@ -813,6 +892,11 @@ export function App() {
   // Files edited while the upload was running keep their "modified" flag: only the
   // contents that were actually sent (the ones captured by this closure) are marked clean.
   const handleMarkProjectSynced = () => {
+    setRepoBeforePick((prev) =>
+      prev.projectId === activeProject.id
+        ? { projectId: activeProject.id, repo: activeRepo, branch: activeBranch }
+        : prev
+    );
     const syncedContents = new Map(activeProject.files.map((f) => [f.path, f.content]));
     setProjects((prev) =>
       prev.map((p) =>
@@ -846,10 +930,16 @@ export function App() {
       : files.map((f) => ({ ...f, modified: false }));
     const isReusableEmptyProject = (p: PwaProject) =>
       p.files.length === 0 && (p.id === 'empty-workspace' || p.id.startsWith('empty-'));
+    // Files pulled from GitHub always carry their own destination with them
+    const isPull = Boolean(notice?.startsWith('Importati') || notice?.startsWith('Sync'));
+    const wasLinkedElsewhere =
+      repoBeforePick.projectId === activeProject.id &&
+      repoBeforePick.repo !== '' &&
+      repoBeforePick.repo !== githubConfig.selectedRepo;
     const isGitHubCloneOfDifferentRepo =
       Boolean(notice?.startsWith('Importati')) &&
       Boolean(githubConfig.selectedRepo) &&
-      activeProject.name !== githubConfig.selectedRepo &&
+      (activeProject.name !== githubConfig.selectedRepo || wasLinkedElsewhere) &&
       !isReusableEmptyProject(activeProject);
 
     if (isGitHubCloneOfDifferentRepo) {
@@ -860,8 +950,17 @@ export function App() {
         name: githubConfig.selectedRepo,
         description: `Clonato da ${githubConfig.selectedRepo}`,
         files: cleanFiles,
-        chatHistory: []
+        chatHistory: [],
+        githubRepo: githubConfig.selectedRepo,
+        githubBranch: githubConfig.branch
       };
+      if (repoBeforePick.projectId === activeProject.id) {
+        moveProjectRepo(
+          activeProject.id,
+          { repo: activeRepo, branch: activeBranch },
+          repoBeforePick
+        );
+      }
       setProjects((prev) => [clonedProj, ...prev]);
       setActiveProjectId(clonedProj.id);
       setActiveFilePath(cleanFiles[0]?.path || '');
@@ -881,6 +980,7 @@ export function App() {
                   ? githubConfig.selectedRepo
                   : p.name,
               files: cleanFiles,
+              ...(isPull ? { githubRepo: activeRepo, githubBranch: activeBranch } : {}),
               chatHistory:
                 notice?.startsWith('Importati') && isReusableEmptyProject(p)
                   ? []
@@ -969,7 +1069,9 @@ export function App() {
   const handleClonedRepo = (repo: GitHubRepoSummary, files: ProjectFile[]) => {
     agentAbortRef.current?.abort();
     const cleanFiles = files.map((f) => ({ ...f, modified: false }));
-    const existing = projects.find((p) => p.name === repo.full_name);
+    const existing = projects.find(
+      (p) => p.name === repo.full_name && p.githubRepo === repo.full_name
+    );
     if (existing) {
       setProjects((prev) =>
         prev.map((p) =>
@@ -978,6 +1080,8 @@ export function App() {
                 ...p,
                 files: cleanFiles,
                 chatHistory: [],
+                githubRepo: repo.full_name,
+                githubBranch: repo.default_branch || 'main',
                 updatedAt: new Date().toISOString()
               }
             : p
@@ -991,7 +1095,9 @@ export function App() {
         name: repo.full_name,
         description: repo.description || `Clonato da ${repo.full_name}`,
         files: cleanFiles,
-        chatHistory: []
+        chatHistory: [],
+        githubRepo: repo.full_name,
+        githubBranch: repo.default_branch || 'main'
       };
       setProjects((prev) => [clonedProj, ...prev]);
       setActiveProjectId(clonedProj.id);
@@ -1002,10 +1108,8 @@ export function App() {
     setAgentModifiedFiles([]);
     setExplorerOpen(true);
     setLayoutMode('code-agent');
-    setGithubConfig((prev) => ({
+    setGithubAccount((prev) => ({
       ...prev,
-      selectedRepo: repo.full_name,
-      branch: repo.default_branch || 'main',
       connected: true,
       lastSync: new Date().toLocaleTimeString()
     }));
@@ -1099,7 +1203,11 @@ export function App() {
   );
 
   const previewPanel = (
-    <LivePwaPreview files={activeProject.files} manifestConfig={activeProject.manifestConfig} />
+    <LivePwaPreview
+      projectId={activeProject.id}
+      files={activeProject.files}
+      manifestConfig={activeProject.manifestConfig}
+    />
   );
 
   return (

@@ -204,7 +204,7 @@ export const VsCodeTerminalPanel: React.FC<VsCodeTerminalPanelProps> = ({
     // Forward any other shell command to CLI Bridge
     setIsRunning(true);
     try {
-      const data = await execBridgeCommand(agentConfig.bridgeUrl, cmd);
+      const data = await execBridgeCommand(agentConfig.bridgeUrl, cmd, agentConfig.bridgeToken);
       appendLines([
         {
           type: data.ok ? 'out' : 'err',

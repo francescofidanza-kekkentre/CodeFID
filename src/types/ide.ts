@@ -28,6 +28,9 @@ export interface PwaProject {
   files: ProjectFile[];
   manifestConfig: PwaManifestConfig;
   chatHistory?: AgentMessage[];
+  /** GitHub destination of this project ("owner/repo", empty if not linked yet) */
+  githubRepo?: string;
+  githubBranch?: string;
 }
 
 export type AgentId = 'antigravity' | 'claude' | 'openai' | 'swarm';
@@ -80,6 +83,7 @@ export interface AgentConfig {
   openaiModel: string;
   agentLevel?: ModelLevel;
   bridgeUrl: string;
+  bridgeToken?: string;
   bridgeConnected: boolean;
   autoApplyChanges: boolean;
 }

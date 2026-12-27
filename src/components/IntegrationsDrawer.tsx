@@ -161,9 +161,9 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
         username: user.login,
         avatarUrl: user.avatar_url,
         selectedRepo:
-          githubConfig.selectedRepo || userRepos[0]?.full_name || '',
+          githubConfig.selectedRepo,
         branch:
-          githubConfig.branch || userRepos[0]?.default_branch || 'main',
+          githubConfig.branch || 'main',
         connected: true
       });
       setGhStatus(
@@ -443,11 +443,19 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                       onChange={(e) =>
                         onUpdateGitHub({
                           ...githubConfig,
-                          selectedRepo: e.target.value
+                          selectedRepo: e.target.value,
+                          branch:
+                            repos.find((r) => r.full_name === e.target.value)?.default_branch ||
+                            githubConfig.branch
                         })
                       }
                       className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                     >
+                      {!repos.some((r) => r.full_name === githubConfig.selectedRepo) && (
+                        <option value={githubConfig.selectedRepo}>
+                          {githubConfig.selectedRepo || 'Seleziona un repository...'}
+                        </option>
+                      )}
                       {repos.map((r) => (
                         <option key={r.id} value={r.full_name}>
                           {r.full_name} ({r.default_branch})
@@ -940,8 +948,23 @@ export const IntegrationsDrawer: React.FC<IntegrationsDrawerProps> = ({
                   </button>
                 </div>
 
+                <input
+                  type="password"
+                  value={agentConfig.bridgeToken || ''}
+                  onChange={(e) =>
+                    onUpdateAgentConfig({
+                      ...agentConfig,
+                      bridgeToken: e.target.value
+                    })
+                  }
+                  autoComplete="off"
+                  aria-label="Token del bridge"
+                  placeholder="Token mostrato all'avvio di npm run bridge"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                />
+
                 <p className="text-[11px] text-slate-400">
-                  Avvia il bridge con <code>npm run bridge</code> per eseguire comandi terminali reali dal tablet (prefissa con <code>!comando</code> nella chat Agenti, es. <code>!git status</code>).
+                  Avvia il bridge con <code>npm run bridge</code> e copia qui il token che mostra, per eseguire comandi terminali reali dal tablet (prefissa con <code>!comando</code> nella chat Agenti, es. <code>!git status</code>).
                 </p>
 
                 {bridgeToolsStatus && (
