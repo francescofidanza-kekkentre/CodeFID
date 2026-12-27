@@ -7,9 +7,13 @@
  * Every request needs the access token printed at startup (Authorization: Bearer <token>),
  * because /api/exec runs shell commands and the port is reachable from the local network.
  * The token is kept in ~/.codefid/bridge-token; CODEFID_BRIDGE_TOKEN overrides it.
+ *
+ * With --tailscale (npm run bridge:https) it listens only on this computer and Tailscale Serve
+ * publishes it over HTTPS to the devices of the same tailnet: browsers, Safari above all, block
+ * http:// requests made by the IDE when it is opened from an https:// site.
  */
 import http from 'node:http';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -18,6 +22,8 @@ import { promisify } from 'node:util';
 
 const execAsync = promisify(exec);
 const PORT = Number(process.env.CODEFID_BRIDGE_PORT || 8787);
+const USE_TAILSCALE = process.argv.includes('--tailscale');
+const HOST = USE_TAILSCALE ? '127.0.0.1' : '0.0.0.0';
 
 const TOKEN_FILE = join(homedir(), '.codefid', 'bridge-token');
 
@@ -142,7 +148,48 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ error: 'Not found' }));
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[CodeFID Bridge] Listening on http://0.0.0.0:${PORT}`);
+/**
+ * Runs `tailscale serve` in the foreground: sharing stops together with the bridge and no
+ * permanent Tailscale configuration is left behind.
+ */
+async function startTailscaleServe() {
+  let hostname;
+  try {
+    const { stdout } = await execAsync('tailscale status --json --peers=false');
+    const status = JSON.parse(stdout);
+    if (status.BackendState !== 'Running') throw new Error('Tailscale non è connesso');
+    hostname = status.Self.DNSName.replace(/\.$/, '');
+  } catch (err) {
+    console.error(`[CodeFID Bridge] Tailscale non disponibile: ${err.message}`);
+    process.exit(1);
+  }
+
+  console.log(`[CodeFID Bridge] URL da inserire in "API & Bridge": https://${hostname}`);
+  console.log(
+    '[CodeFID Bridge] Se qui sotto appare un link, aprilo per attivare HTTPS su Tailscale (solo la prima volta).'
+  );
+  const tunnel = spawn('tailscale', ['serve', '--https=443', `http://127.0.0.1:${PORT}`], {
+    stdio: ['ignore', 'inherit', 'inherit']
+  });
+  const stop = () => {
+    tunnel.kill();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  process.on('SIGHUP', stop);
+  tunnel.on('error', (err) => {
+    console.error(`[CodeFID Bridge] Impossibile avviare tailscale serve: ${err.message}`);
+    process.exit(1);
+  });
+  tunnel.on('exit', (code) => {
+    console.error(`[CodeFID Bridge] tailscale serve è terminato (codice ${code}): bridge fermato.`);
+    process.exit(1);
+  });
+}
+
+server.listen(PORT, HOST, () => {
+  console.log(`[CodeFID Bridge] Listening on http://${HOST}:${PORT}`);
   console.log(`[CodeFID Bridge] Token di accesso (incollalo in "API & Bridge"): ${TOKEN}`);
+  if (USE_TAILSCALE) void startTailscaleServe();
 });

@@ -32,6 +32,7 @@ import {
   pullRepoFilesFromGitHub,
   verifyGitHubToken
 } from '../services/githubService';
+import { isBridgeUrlBlockedByHttps } from '../utils/fileHelpers';
 
 export type GuidedStep = 'agent' | 'github' | 'summary';
 
@@ -550,6 +551,11 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                       <span>Testa Connessione</span>
                     </button>
                   </div>
+                  {isBridgeUrlBlockedByHttps(agentConfig.bridgeUrl) && (
+                    <p className="text-[11px] text-amber-300">
+                      L&apos;IDE è aperto in HTTPS e il browser può bloccare un bridge in <code>http://</code>. Avvialo con <code>npm run bridge:https</code> e inserisci l&apos;indirizzo <code>https://</code> che mostra.
+                    </p>
+                  )}
                   {bridgeToolsStatus && (
                     <div className="text-[11px] text-emerald-300 flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5" />

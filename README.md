@@ -40,4 +40,12 @@ npm run bridge
 
 Il bridge esegue comandi sul computer, quindi accetta solo richieste con il **token** che mostra all'avvio: incollalo in *API & Bridge* insieme all'URL. Il token resta lo stesso tra un avvio e l'altro (`~/.codefid/bridge-token`); per sceglierlo tu usa la variabile `CODEFID_BRIDGE_TOKEN`. Il traffico è in HTTP: usalo su reti fidate.
 
+**Dal sito pubblicato (HTTPS)** il browser può bloccare un bridge in HTTP, e Safari su iPad lo fa sempre. In quel caso usa Tailscale, installato e connesso sia sul computer sia sul tablet:
+
+```bash
+npm run bridge:https
+```
+
+Inserisci in *API & Bridge* l'indirizzo `https://…ts.net` che mostra. Al primo avvio Tailscale può chiedere di attivare HTTPS con un link: il nome del computer comparirà nei registri pubblici dei certificati. Il bridge resta raggiungibile solo dai dispositivi della tua rete Tailscale e si chiude con `Ctrl+C`.
+
 L'anteprima live gira isolata dall'IDE: `localStorage`, `sessionStorage` e cookie sono temporanei e si azzerano a ogni ricarica, mentre Service Worker e IndexedDB funzionano solo nella PWA pubblicata.
