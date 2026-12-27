@@ -138,29 +138,23 @@ function createEmptyProject(): PwaProject {
 }
 
 /**
- * One-time migration: the GitHub destination used to be global. Cloned projects are named
- * after their repository; the previous global choice goes to the project that was active,
- * unless that repository belongs to another project. The others stay unlinked.
+ * One-time migration: the GitHub destination used to be global. Only projects imported from
+ * GitHub are linked (they are named after their repository; "workspace-" ones are named after
+ * a local file). Ambiguous projects stay unlinked rather than risk a commit in the wrong place.
  */
-function linkProjectsToGithub(list: PwaProject[], activeId: string | null): PwaProject[] {
+function linkProjectsToGithub(list: PwaProject[]): PwaProject[] {
   if (list.every((p) => p.githubRepo !== undefined)) return list;
   const { selectedRepo = '', branch = '' } = loadStoredJson<Partial<GitHubConfig>>(
     STORAGE_KEYS.GITHUB_CFG,
     {}
   );
-  const active = list.find((p) => p.id === activeId) || list[0];
-  const repoHasOwnProject = list.some((p) => p.name === selectedRepo);
   return list.map((p) => {
     if (p.githubRepo !== undefined) return p;
-    const githubRepo = /^[^/\s]+\/[^/\s]+$/.test(p.name)
-      ? p.name
-      : p === active && !repoHasOwnProject
-      ? selectedRepo
-      : '';
+    const isImported = !p.id.startsWith('workspace-') && /^[^/\s]+\/[^/\s]+$/.test(p.name);
     return {
       ...p,
-      githubRepo,
-      githubBranch: (githubRepo && githubRepo === selectedRepo && branch) || 'main'
+      githubRepo: isImported ? p.name : '',
+      githubBranch: (isImported && p.name === selectedRepo && branch) || 'main'
     };
   });
 }
@@ -183,12 +177,11 @@ export function App() {
             p.id === storedActiveId || (idx === 0 && !list.some((x) => x.id === storedActiveId))
               ? { ...p, chatHistory: serializeMessagesForStorage(legacyChat) }
               : { ...p, chatHistory: [] }
-          ),
-          storedActiveId
+          )
         );
       }
     }
-    return linkProjectsToGithub(list, readStoredActiveId());
+    return linkProjectsToGithub(list);
   });
 
   const [activeProjectId, setActiveProjectId] = useState<string>(() => {
@@ -255,15 +248,30 @@ export function App() {
     () => ({ ...githubAccount, selectedRepo: activeRepo, branch: activeBranch }),
     [githubAccount, activeRepo, activeBranch]
   );
-  const setProjectRepo = (projectId: string, githubRepo: string, githubBranch: string) =>
+  // Changes the destination only if it is still `from`: a slow request never overrides a
+  // choice made in the meantime.
+  const moveProjectRepo = (
+    projectId: string,
+    from: { repo: string; branch: string },
+    to: { repo: string; branch: string }
+  ) =>
     setProjects((prev) =>
-      prev.map((p) => (p.id === projectId ? { ...p, githubRepo, githubBranch } : p))
+      prev.map((p) =>
+        p.id === projectId &&
+        (p.githubRepo ?? '') === from.repo &&
+        (p.githubBranch ?? 'main') === from.branch
+          ? { ...p, githubRepo: to.repo, githubBranch: to.branch }
+          : p
+      )
     );
-  // Requests still running after a project switch keep the closure of the project they started from
   const setGithubConfig = (next: GitHubConfig) => {
     setGithubAccount(next);
     if (next.selectedRepo !== activeRepo || next.branch !== activeBranch) {
-      setProjectRepo(activeProject.id, next.selectedRepo, next.branch);
+      moveProjectRepo(
+        activeProject.id,
+        { repo: activeRepo, branch: activeBranch },
+        { repo: next.selectedRepo, branch: next.branch }
+      );
     }
   };
 
@@ -869,13 +877,10 @@ export function App() {
 
   // Destination of the project before the user picks another one in the GitHub panels: importing
   // a different repository opens a new project, and the current one must keep its own.
-  const repoBeforePickRef = useRef({ projectId: '', repo: '', branch: 'main' });
+  // It is state, not a ref, so a running import sees the value from when it was started.
+  const [repoBeforePick, setRepoBeforePick] = useState({ projectId: '', repo: '', branch: 'main' });
   useEffect(() => {
-    repoBeforePickRef.current = {
-      projectId: activeProject.id,
-      repo: activeRepo,
-      branch: activeBranch
-    };
+    setRepoBeforePick({ projectId: activeProject.id, repo: activeRepo, branch: activeBranch });
   }, [activeProject.id, integrationsOpen, guidedSetupOpen]);
 
   const openGuidedSetup = (step: GuidedStep = 'agent') => {
@@ -887,13 +892,11 @@ export function App() {
   // Files edited while the upload was running keep their "modified" flag: only the
   // contents that were actually sent (the ones captured by this closure) are marked clean.
   const handleMarkProjectSynced = () => {
-    if (repoBeforePickRef.current.projectId === activeProject.id) {
-      repoBeforePickRef.current = {
-        projectId: activeProject.id,
-        repo: activeRepo,
-        branch: activeBranch
-      };
-    }
+    setRepoBeforePick((prev) =>
+      prev.projectId === activeProject.id
+        ? { projectId: activeProject.id, repo: activeRepo, branch: activeBranch }
+        : prev
+    );
     const syncedContents = new Map(activeProject.files.map((f) => [f.path, f.content]));
     setProjects((prev) =>
       prev.map((p) =>
@@ -927,10 +930,16 @@ export function App() {
       : files.map((f) => ({ ...f, modified: false }));
     const isReusableEmptyProject = (p: PwaProject) =>
       p.files.length === 0 && (p.id === 'empty-workspace' || p.id.startsWith('empty-'));
+    // Files pulled from GitHub always carry their own destination with them
+    const isPull = Boolean(notice?.startsWith('Importati') || notice?.startsWith('Sync'));
+    const wasLinkedElsewhere =
+      repoBeforePick.projectId === activeProject.id &&
+      repoBeforePick.repo !== '' &&
+      repoBeforePick.repo !== githubConfig.selectedRepo;
     const isGitHubCloneOfDifferentRepo =
       Boolean(notice?.startsWith('Importati')) &&
       Boolean(githubConfig.selectedRepo) &&
-      activeProject.name !== githubConfig.selectedRepo &&
+      (activeProject.name !== githubConfig.selectedRepo || wasLinkedElsewhere) &&
       !isReusableEmptyProject(activeProject);
 
     if (isGitHubCloneOfDifferentRepo) {
@@ -945,9 +954,12 @@ export function App() {
         githubRepo: githubConfig.selectedRepo,
         githubBranch: githubConfig.branch
       };
-      const before = repoBeforePickRef.current;
-      if (before.projectId === activeProject.id) {
-        setProjectRepo(activeProject.id, before.repo, before.branch);
+      if (repoBeforePick.projectId === activeProject.id) {
+        moveProjectRepo(
+          activeProject.id,
+          { repo: activeRepo, branch: activeBranch },
+          repoBeforePick
+        );
       }
       setProjects((prev) => [clonedProj, ...prev]);
       setActiveProjectId(clonedProj.id);
@@ -968,6 +980,7 @@ export function App() {
                   ? githubConfig.selectedRepo
                   : p.name,
               files: cleanFiles,
+              ...(isPull ? { githubRepo: activeRepo, githubBranch: activeBranch } : {}),
               chatHistory:
                 notice?.startsWith('Importati') && isReusableEmptyProject(p)
                   ? []
@@ -1056,7 +1069,9 @@ export function App() {
   const handleClonedRepo = (repo: GitHubRepoSummary, files: ProjectFile[]) => {
     agentAbortRef.current?.abort();
     const cleanFiles = files.map((f) => ({ ...f, modified: false }));
-    const existing = projects.find((p) => p.name === repo.full_name);
+    const existing = projects.find(
+      (p) => p.name === repo.full_name && p.githubRepo === repo.full_name
+    );
     if (existing) {
       setProjects((prev) =>
         prev.map((p) =>
@@ -1188,7 +1203,11 @@ export function App() {
   );
 
   const previewPanel = (
-    <LivePwaPreview files={activeProject.files} manifestConfig={activeProject.manifestConfig} />
+    <LivePwaPreview
+      projectId={activeProject.id}
+      files={activeProject.files}
+      manifestConfig={activeProject.manifestConfig}
+    />
   );
 
   return (

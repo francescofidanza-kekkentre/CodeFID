@@ -68,11 +68,12 @@ const ISOLATED_PREVIEW_SHIM = `<script>
 })();
 </script>`;
 
-/** Inserts the shim before any project script, without moving the doctype (no quirks mode). */
+/**
+ * Inserts the shim before any project script. It goes right after the doctype (which must stay
+ * first, or the page switches to quirks mode): the parser puts it in the head by itself.
+ */
 function injectPreviewShim(html: string): string {
-  const anchor =
-    /<head(?:\s[^>]*)?>/i.exec(html) || /<html(?:\s[^>]*)?>/i.exec(html) || /<!doctype[^>]*>/i.exec(html);
-  const at = anchor ? anchor.index + anchor[0].length : 0;
+  const at = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
   return html.slice(0, at) + ISOLATED_PREVIEW_SHIM + html.slice(at);
 }
 

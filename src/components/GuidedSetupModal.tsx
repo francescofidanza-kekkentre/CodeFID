@@ -670,7 +670,10 @@ export const GuidedSetupModal: React.FC<GuidedSetupModalProps> = ({
                           onChange={(e) =>
                             onUpdateGitHub({
                               ...githubConfig,
-                              selectedRepo: e.target.value
+                              selectedRepo: e.target.value,
+                              branch:
+                                repos.find((r) => r.full_name === e.target.value)?.default_branch ||
+                                githubConfig.branch
                             })
                           }
                           className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"

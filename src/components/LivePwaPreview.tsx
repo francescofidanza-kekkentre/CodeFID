@@ -15,6 +15,7 @@ import { DeviceFrame, ProjectFile, PwaManifestConfig } from '../types/ide';
 import { buildPreviewHtml } from '../services/pwaPreview';
 
 interface LivePwaPreviewProps {
+  projectId: string;
   files: ProjectFile[];
   manifestConfig: PwaManifestConfig;
 }
@@ -27,6 +28,7 @@ interface ConsoleEntry {
 }
 
 export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview({
+  projectId,
   files,
   manifestConfig
 }) {
@@ -68,6 +70,9 @@ export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview(
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
   }, []);
+
+  // Each project starts with its own frame (see key below) and an empty console
+  useEffect(() => setLogs([]), [projectId]);
 
   const isEmpty = files.length === 0;
   const htmlContent = files.find((file) => file.path === 'index.html')?.content ?? '';
@@ -318,7 +323,7 @@ export const LivePwaPreview = memo<LivePwaPreviewProps>(function LivePwaPreview(
             </div>
           ) : (
             <iframe
-              key={reloadKey}
+              key={`${projectId}-${reloadKey}`}
               ref={iframeRef}
               title="Live Tablet PWA Preview"
               srcDoc={srcDoc}
